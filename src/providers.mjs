@@ -54,7 +54,7 @@ export function session({ provider, cmd, cwd, model, effort, sessionId, rules, r
   if (provider === 'claude') {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--permission-mode', 'acceptEdits', '--append-system-prompt-file', rulesFile,
-      '--allowedTools', 'Read', 'Edit', 'Write', 'MultiEdit', 'Glob', 'Grep', 'Bash(npx tsc*)', 'Bash(npx vitest*)', 'Bash(npm test*)', 'Bash(git diff*)', 'Bash(git status*)', 'Bash(git log*)'];
+      '--allowedTools', 'Read', 'Edit', 'Write', 'MultiEdit', 'Glob', 'Grep', 'Bash(npx tsc*)', 'Bash(npx vitest*)', 'Bash(npm test*)', 'Bash(git diff*)', 'Bash(git status*)', 'Bash(git log*)', 'Bash(node *)'];
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
     if (sessionId) args.push('--resume', sessionId);

@@ -12,6 +12,7 @@
   .fab .n{background:#fff;color:#D97757;border-radius:9px;padding:0 6px;margin-left:6px;font-size:12px}
   .sbx u{cursor:pointer}.sbx{cursor:default!important;position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:2147483646;font-size:12px;border-radius:14px;padding:4px 12px;background:#FFF4E5;color:#8A5300;border:1px solid #F3D19C;box-shadow:0 2px 8px rgba(0,0,0,.08);cursor:pointer}
   .sbx.off{background:#FDECEC;color:#9B1C1C;border-color:#F5B5B5}
+  .rz{position:absolute;z-index:3}.rz.l{left:0;top:10px;bottom:10px;width:6px;cursor:ew-resize}.rz.t{top:0;left:10px;right:10px;height:5px;cursor:ns-resize}.rz.tl{left:0;top:0;width:12px;height:12px;cursor:nwse-resize}.rz.r{right:0;top:10px;bottom:10px;width:6px;cursor:ew-resize}.rz.b{bottom:0;left:10px;right:10px;height:5px;cursor:ns-resize}.rz.br{right:0;bottom:0;width:12px;height:12px;cursor:nwse-resize}
   .panel{position:fixed;right:20px;bottom:20px;z-index:2147483646;width:440px;height:min(680px,calc(100vh - 40px));background:#FAF9F5;color:#1F1E1D;border:1px solid #E5E2DA;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.16);display:none;flex-direction:column;overflow:hidden;font-size:13.5px;line-height:1.55}
   .panel.open{display:flex}
   .head{display:flex;align-items:center;gap:6px;padding:8px 10px 0;cursor:move;user-select:none}
@@ -80,7 +81,20 @@
   $('.fab').onclick = () => open(true); root.querySelector('[data-a=min]').onclick = () => open(false); open(!!localStorage.liveEditOpen);
   $('.head').onmousedown = (e) => { if (e.target.closest('button')) return; const r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
     const mv = (ev) => { panel.style.left = ev.clientX - dx + 'px'; panel.style.top = ev.clientY - dy + 'px'; panel.style.right = 'auto'; panel.style.bottom = 'auto'; };
-    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', () => document.removeEventListener('mousemove', mv), { once: true }); };
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', mv); keepBox(); }, { once: true }); };
+  // resize from any edge or corner; size and place are remembered
+  const keepBox = () => { const r = panel.getBoundingClientRect(); localStorage.studioBox = JSON.stringify([r.left, r.top, r.width, r.height]); };
+  const fit = ([x, y, w, h]) => { w = Math.min(Math.max(w, 320), innerWidth - 16); h = Math.min(Math.max(h, 260), innerHeight - 16);
+    x = Math.min(Math.max(x, 8), innerWidth - w - 8); y = Math.min(Math.max(y, 8), innerHeight - h - 8);
+    Object.assign(panel.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' }); };
+  try { if (localStorage.studioBox) fit(JSON.parse(localStorage.studioBox)); } catch {}
+  addEventListener('resize', () => { if (panel.style.width) fit([parseFloat(panel.style.left), parseFloat(panel.style.top), parseFloat(panel.style.width), parseFloat(panel.style.height)]); });
+  for (const s of ['l', 't', 'tl', 'r', 'b', 'br']) { const g = document.createElement('div'); g.className = 'rz ' + s; panel.appendChild(g);
+    g.onmousedown = (e) => { e.preventDefault(); const r0 = panel.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+      const mv = (ev) => { const dx = ev.clientX - x0, dy = ev.clientY - y0; let { left: x, top: y, width: w, height: h } = r0;
+        if (s.includes('l')) { x += dx; w -= dx; } if (s.includes('r')) w += dx; if (s.includes('t')) { y += dy; h -= dy; } if (s.includes('b')) h += dy;
+        fit([x, y, w, h]); };
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', mv); keepBox(); }, { once: true }); }; }
 
   // sandbox banner
   const sb = window.__studioSandbox; const sbx = $('.sbx');

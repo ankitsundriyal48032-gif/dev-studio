@@ -19,7 +19,7 @@ export function inject(html) {
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, BODY + '</body>') : html + BODY;
 }
 
-export function startServer({ repo, app, port = 4810, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base }) {
+export function startServer({ repo, app, port = 4810, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp }) {
   const DIR = path.join(repo, '.dev-studio');
   const CHATS = path.join(DIR, 'chats');
   const LOG = path.join(DIR, 'LOG.md');
@@ -36,7 +36,7 @@ Other dev-studio chats may be editing other parts at the same time: touch only w
 A message may list numbered marks the user made on the page (element = clicked, box = dragged rectangle, pen = drawn) with the components and text under each, and may carry pasted images. Find the code with search tools in this repo and change it.
 Follow this repo's own rules (CLAUDE.md, AGENTS.md, GEMINI.md or similar) if present.
 Make the change, then say in one short line what changed and in which file.
-Never write to a live database, never run migrations, never git commit or push (dev-studio commits each finished request for you). Small focused edits only.`;
+${cdp ? `The user's page is open in a Chrome you can see and drive over the DevTools protocol at http://127.0.0.1:${cdp} (e.g. Playwright chromium.connectOverCDP, use the existing tab, do not close it). Look at it to check your change.\n` : ''}Never write to a live database, never run migrations, never git commit or push (dev-studio commits each finished request for you). Small focused edits only.`;
   fs.writeFileSync(RULES_FILE, RULES);
 
   /* chat = { id, title, model, effort, sessionId, created, events[], sess, busy, turn } — events are replayed to reopen a chat */

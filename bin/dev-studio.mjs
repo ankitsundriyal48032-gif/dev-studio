@@ -17,6 +17,7 @@ const HELP = `dev-studio [options]
   --cmd "<command>"  with --provider cmd: any CLI that edits code, prompt on stdin or as {prompt}
   --port <n>         dev-studio address port (default 4810)
   --host <ip>        listen address (default 127.0.0.1; use 0.0.0.0 on a VM, then tunnel or firewall it)
+  --browser          open a Chrome with its own saved profile that the AI can also see and drive (port 9360)
   --no-branch        stay on the current branch (default: leave main/master for a studio/<date> branch)
 
 Settings can also live in dev-studio.json in the repo (same names, plus "sandbox": { "allowPost": [...], "rpcWrites": [...] }).
@@ -25,7 +26,7 @@ Missing answers are asked for when run in a terminal.`;
 const argv = process.argv.slice(2);
 if (argv.includes('-h') || argv.includes('--help')) { console.log(HELP); process.exit(0); }
 const opt = {};
-for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === '--no-branch') opt.noBranch = true; else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i]; }
+for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === '--no-branch') opt.noBranch = true; else if (a === '--browser') opt.browser = true; else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i]; }
 
 const ask = process.stdin.isTTY ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
 const q = async (question, def) => { if (!ask) return def; const a = (await ask.question(`${question}${def ? ` [${def}]` : ''}: `)).trim(); return a || def; };
@@ -84,5 +85,14 @@ if (opt.run) {
 }
 
 const port = Number(opt.port || 4810);
-await startServer({ repo, app: opt.app, port, host: opt.host || '127.0.0.1', provider: opt.provider, cmd: opt.cmd, sandbox: cfg.sandbox || {}, base });
+opt.browser ??= cfg.browser;
+const cdp = opt.browser ? 9360 : null;
+await startServer({ repo, app: opt.app, port, host: opt.host || '127.0.0.1', provider: opt.provider, cmd: opt.cmd, sandbox: cfg.sandbox || {}, base, cdp });
+if (cdp) {
+  // one saved profile (logins kept), reused every time; the AI reaches it on the debugging port
+  const os = await import('node:os');
+  const chrome = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((c) => c && fs.existsSync(c));
+  if (!chrome) console.log('No Chrome found for --browser (set CHROME=path).');
+  else spawn(chrome, [`--remote-debugging-port=${cdp}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${path.join(os.homedir(), '.dev-studio-browser')}`, '--no-first-run', `http://localhost:${port}`], { detached: true, stdio: 'ignore' }).unref();
+}
 console.log(`\n  dev-studio is ready: open http://localhost:${port}\n  app ${opt.app} · AI ${opt.provider} · code ${repo}\n  log: ${path.join(repo, '.dev-studio', 'LOG.md')}\n`);
