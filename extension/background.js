@@ -8,7 +8,11 @@ async function show(tabId, on) {
   // the key is asked for each time, so a restarted dev-studio still works; only an extension may ask for it
   if (on || !key) { const r = await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } }); if (!r.ok) throw new Error('dev-studio is not running'); key = (await r.text()).trim(); }
   const target = { tabId };
-  await chrome.scripting.executeScript({ target, func: (src, token) => { window.__studioSrc = src; window.__studioToken = token; window.__studioRelay = true; }, args: [`${BASE}/widget.js?t=${key}`, key] });
+  await chrome.scripting.executeScript({ target, func: (src, token) => { window.__studioSrc = src; window.__studioToken = token; window.__studioRelay = true;
+    // a page with the CRM Studio sandbox (holds back saves): give the box its banner and switch, read from the sandbox's own storage
+    if (!window.__studioSandbox && document.querySelector('script[src*="/sandbox.js"]')) window.__studioSandbox = { on: () => localStorage.getItem('studioSandbox') !== 'off',
+      count: () => JSON.parse(sessionStorage.getItem('studioSandboxEdits') || '[]').length, reset: () => { sessionStorage.removeItem('studioSandboxEdits'); location.reload(); },
+      set: (v) => { localStorage.setItem('studioSandbox', v ? 'on' : 'off'); location.reload(); } }; }, args: [`${BASE}/widget.js?t=${key}`, key] });
   if (on) await chrome.scripting.executeScript({ target, files: ['widget.js'] }); // runs once per page; widget.js skips itself if already there
   await chrome.scripting.executeScript({ target, func: (on) => window.dispatchEvent(new CustomEvent('studio-show', { detail: on })), args: [on] });
 }

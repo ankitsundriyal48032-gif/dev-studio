@@ -49,7 +49,7 @@ async function chooseFolder() {
   const br = g('branch', '--show-current');
   if (br === 'main' || br === 'master') {
     const nb = `studio/${new Date().toISOString().slice(0, 10)}`;
-    const { response } = await dialog.showMessageBox(top, { type: 'question', buttons: [`Switch to ${nb}`, 'Cancel'], defaultId: 0, cancelId: 1, title: 'dev-studio',
+    const { response } = process.env.DEV_STUDIO_TEST_AUTOCLOSE ? { response: 0 } : await dialog.showMessageBox(top, { type: 'question', buttons: [`Switch to ${nb}`, 'Cancel'], defaultId: 0, cancelId: 1, title: 'dev-studio',
       message: `This folder is on ${br}.`, detail: `dev-studio never edits ${br}. It will switch this folder to a new branch, ${nb}, and save each change there. Your unsaved files come along unchanged.\n\nOther programs using this folder will also see the new branch.` });
     if (response !== 0) return;
     if (g('switch', '-c', nb) === null && g('switch', nb) === null) return dialog.showErrorBox('dev-studio', `Could not switch to ${nb}.`);
@@ -146,12 +146,26 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 const PROFILE = process.env.DEV_STUDIO_PROFILE || path.join(os.homedir(), 'dev', 'ai-browser-profile'); // the AI browser profile: logins and cookies are kept
 const CHROMES = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', path.join(os.homedir(), 'AppData/Local/Google/Chrome/Application/chrome.exe')];
 const EXT = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension');
+// the AI browser's profile can be open in only one Chrome; that Chrome must be ours (it holds the box's extension)
+function profileChromes() {
+  try { return execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | ? { $_.CommandLine -like '*${PROFILE.replace(/'/g, "''")}*' } | % ProcessId`], { encoding: 'utf8', windowsHide: true }).split(/\s+/).filter(Boolean); } catch { return []; }
+}
 async function openChrome() {
+  const open = profileChromes();
+  if (open.length) {
+    const top = new BrowserWindow({ show: false, alwaysOnTop: true });
+    const { response } = await dialog.showMessageBox(top, { type: 'question', buttons: ['Close it and reopen with the AI box', 'Cancel'], defaultId: 0, cancelId: 1, title: 'dev-studio',
+      message: 'The AI browser is already open.', detail: 'dev-studio has to open it itself to add the AI box to every tab. Your logins and open sites are kept by Chrome; unsaved typing in its pages is lost.' });
+    top.destroy();
+    if (response !== 0) return app.quit();
+    for (const pid of open) { try { process.kill(+pid); } catch {} }
+    for (let i = 0; i < 20 && profileChromes().length; i++) await new Promise((r) => setTimeout(r, 300));
+  }
   const exe = CHROMES.find((p) => fs.existsSync(p));
   if (!exe) { dialog.showErrorBox('dev-studio', 'Google Chrome is not installed. Install Chrome, then open dev-studio again.'); return app.quit(); }
   const { spawn } = await import('node:child_process');
   const ch = spawn(exe, [`--user-data-dir=${PROFILE}`, '--remote-debugging-pipe', `--remote-debugging-port=${CDP}`, '--remote-debugging-address=127.0.0.1',
-    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check', ...(process.env.DEV_STUDIO_HEADLESS ? ['--headless=new'] : []), HOME_URL], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check', ...(process.env.DEV_STUDIO_HEADLESS ? ['--headless=new'] : []), readCfg().startUrl || HOME_URL], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const toChrome = ch.stdio[3], fromChrome = ch.stdio[4]; let buf = '';
   const loaded = new Promise((ok) => { fromChrome.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\0')) > -1) { const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (msg.id === 1) ok(msg); } }); setTimeout(() => ok(null), 15000); });
   toChrome.write(JSON.stringify({ id: 1, method: 'Extensions.loadUnpacked', params: { path: EXT } }) + '\0');
@@ -162,6 +176,9 @@ async function openChrome() {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  // optional start-up script from the config (e.g. the CRM's dev servers), run hidden: no terminal window
+  const before = readCfg().beforeStart;
+  if (before && fs.existsSync(before)) { const { spawn } = await import('node:child_process'); spawn('cmd.exe', ['/c', before], { cwd: path.dirname(before), windowsHide: true, detached: true, stdio: 'ignore' }).unref(); }
   const saved = readCfg().work; if (!process.env.DEV_STUDIO_WORK && saved && fs.existsSync(saved)) WORK = saved;
   try { await startServer(); } catch (e) {
     const { dialog } = await import('electron');
