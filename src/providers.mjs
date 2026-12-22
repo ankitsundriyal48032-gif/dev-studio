@@ -10,6 +10,10 @@ const quote = (s) => (win ? `"${String(s).replace(/"/g, '\\"')}"` : `'${String(s
 // Claude Code: persistent stream-json process.
 export function claudeParse(j, emit) {
   if (j.session_id) emit('session', { id: j.session_id });
+  // for the settings sheet: what Claude Code reports about itself, and how full the context is
+  if (j.type === 'system' && j.subtype === 'init') emit('meta', { info: { model: j.model, version: j.claude_code_version, permissionMode: j.permissionMode, tools: j.tools?.length ?? 0, mcp: (j.mcp_servers || []).map((m) => `${m.name} (${m.status})`) } });
+  if (j.type === 'assistant' && j.message?.usage) { const u = j.message.usage; emit('meta', { ctx: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0) }); }
+  if (j.type === 'result' && j.modelUsage) emit('meta', { window: Object.values(j.modelUsage)[0]?.contextWindow ?? null, cost: j.total_cost_usd ?? null });
   const ev = j.type === 'stream_event' ? j.event : null;
   if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') emit('text', { t: ev.delta.text });
   if (ev?.type === 'content_block_delta' && ev.delta?.type === 'thinking_delta') emit('think', { t: ev.delta.thinking });
@@ -48,7 +52,8 @@ export const PROVIDERS = {
 };
 
 /** Start a provider session. Returns { send(textAndImages), stop() }. onEvent(type, data) receives the parsed events. */
-export function session({ provider, cmd, cwd, model, effort, sessionId, rules, rulesFile, onEvent, onExit }) {
+export function session({ provider, cmd, cwd, model, effort, sessionId, rules, rulesFile, addDirs = [], env = {}, onEvent, onExit }) {
+  env = { ...process.env, ...env };
   const p = PROVIDERS[provider];
   const emit = (t, d = {}) => onEvent(t, d);
   if (provider === 'claude') {
@@ -58,7 +63,8 @@ export function session({ provider, cmd, cwd, model, effort, sessionId, rules, r
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
     if (sessionId) args.push('--resume', sessionId);
-    const proc = spawn(process.env.CLAUDE_EXE || p.exe, args.map((a) => (win && /[\s()*]/.test(a) ? quote(a) : a)), { cwd, shell: win, windowsHide: true });
+    for (const d of addDirs) args.push('--add-dir', d); // extra read access, e.g. past transcripts
+    const proc = spawn(process.env.CLAUDE_EXE || p.exe, args.map((a) => (win && /[\s()*]/.test(a) ? quote(a) : a)), { cwd, env, shell: win, windowsHide: true });
     lines(proc.stdout, (l) => { const j = json(l); if (j) claudeParse(j, emit); });
     proc.stderr.on('data', (d) => console.error('[claude]', String(d).slice(0, 300)));
     proc.on('close', (code) => onExit(code));
@@ -78,7 +84,7 @@ export function session({ provider, cmd, cwd, model, effort, sessionId, rules, r
       if (provider === 'gemini') { exe = p.exe; parse = geminiParse; args = ['-p', 'Do-the-request-above.', '-o', 'stream-json', '--approval-mode', 'auto_edit']; if (model) args.push('-m', model); if (sessionId) args.push('--resume', sessionId); }
       else if (provider === 'codex') { exe = p.exe; parse = codexParse; args = sessionId ? ['exec', 'resume', sessionId, '--json', '--full-auto', '-'] : ['exec', '--json', '--full-auto', '-']; if (model) args.splice(1, 0, '-m', model); }
       else { exe = cmd.replace('{prompt}', quote(text.replace(/\s+/g, ' '))); args = []; }
-      proc = spawn(exe, args, { cwd, shell: win || provider === 'cmd', windowsHide: true });
+      proc = spawn(exe, args, { cwd, env, shell: win || provider === 'cmd', windowsHide: true });
       proc.stdin.end(prompt);
       lines(proc.stdout, (l) => { if (!parse) return emit('text', { t: l + '\n' }); const j = json(l); if (j) parse(j, (t, d) => { if (t === 'session') sessionId = d.id; emit(t, d); }); });
       proc.stderr.on('data', (d) => console.error(`[${provider}]`, String(d).slice(0, 300)));

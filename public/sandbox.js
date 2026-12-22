@@ -4,19 +4,20 @@
 // Held-back edits are replayed onto later reads of the same rows, so the screen shows the change until "Reset sandbox".
 (() => {
   const API = '/__studio';
+  const TK = new URL(document.currentScript?.src || location.href, location.href).searchParams.get('t') || '';
   const KEY = 'studioSandbox';
   const on = () => localStorage.getItem(KEY) !== 'off';
   const store = () => JSON.parse(sessionStorage.getItem('studioSandboxEdits') || '[]');
   const keep = (x) => { const a = store(); a.push(x); sessionStorage.setItem('studioSandboxEdits', JSON.stringify(a)); window.dispatchEvent(new CustomEvent('studio-sandbox', { detail: a.length })); };
   let cfg = { rpcWrites: null, allowPost: [] };
   // shortcut: synchronous config load so the first request is already covered; fine on localhost only
-  try { const x = new XMLHttpRequest(); x.open('GET', API + '/sandbox.json', false); x.send(); cfg = { ...cfg, ...JSON.parse(x.responseText) }; } catch {}
+  try { const x = new XMLHttpRequest(); x.open('GET', API + '/sandbox.json?t=' + TK, false); x.send(); cfg = { ...cfg, ...JSON.parse(x.responseText) }; } catch {}
   const writes = cfg.rpcWrites ? new Set(cfg.rpcWrites) : null;
   const allowPost = (cfg.allowPost || []).map((p) => new RegExp(p));
   const real = window.fetch.bind(window);
   const filters = (u) => { const f = {}; for (const [k, v] of u.searchParams) { const m = /^eq\.(.*)$/.exec(v); if (m) f[k] = m[1]; } return f; };
   const fake = (status, body) => new Response(body == null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'content-range': '0-0/*' } });
-  const tell = (what) => { real(API + '/sandbox-log', { method: 'POST', body: JSON.stringify({ page: location.pathname, what }) }).catch(() => {}); };
+  const tell = (what) => { real(API + '/sandbox-log?t=' + TK, { method: 'POST', body: JSON.stringify({ page: location.pathname, what }) }).catch(() => {}); };
 
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);

@@ -5,9 +5,11 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { spawn, execFileSync } from 'node:child_process';
 import { PROVIDERS } from '../src/providers.mjs';
-import { startServer } from '../src/server.mjs';
+import { openBrowser } from '../src/browser.mjs';
 
 const HELP = `dev-studio [options]
+
+  (no options)       open the AI browser on a search page; the AI box floats on every site you visit
 
   --app <url>        your app is already running here (e.g. http://localhost:5173)
   --run "<command>"  start your app with this command (e.g. "npm run dev"); its URL is read from its output
@@ -17,7 +19,9 @@ const HELP = `dev-studio [options]
   --cmd "<command>"  with --provider cmd: any CLI that edits code, prompt on stdin or as {prompt}
   --port <n>         dev-studio address port (default 4810)
   --host <ip>        listen address (default 127.0.0.1; use 0.0.0.0 on a VM, then tunnel or firewall it)
-  --browser          open a Chrome with its own saved profile that the AI can also see and drive (port 9360)
+  --no-browser       do not open the AI browser (just serve the box at the address)
+  --cdp <n>          AI browser control port (default 9360)
+  --sandbox          hold back saves on every site (default: only for --app/--run)
   --no-branch        stay on the current branch (default: leave main/master for a studio/<date> branch)
 
 Settings can also live in dev-studio.json in the repo (same names, plus "sandbox": { "allowPost": [...], "rpcWrites": [...] }).
@@ -26,7 +30,7 @@ Missing answers are asked for when run in a terminal.`;
 const argv = process.argv.slice(2);
 if (argv.includes('-h') || argv.includes('--help')) { console.log(HELP); process.exit(0); }
 const opt = {};
-for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === '--no-branch') opt.noBranch = true; else if (a === '--browser') opt.browser = true; else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i]; }
+for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === '--no-branch') opt.noBranch = true; else if (a === '--no-browser') opt.browser = false; else if (a === '--sandbox') opt.sandbox = true; else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i]; }
 
 const ask = process.stdin.isTTY ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
 const q = async (question, def) => { if (!ask) return def; const a = (await ask.question(`${question}${def ? ` [${def}]` : ''}: `)).trim(); return a || def; };
@@ -51,14 +55,7 @@ if (opt.provider !== 'cmd' && !has(PROVIDERS[opt.provider].exe)) { console.error
 if (opt.provider === 'cmd' && !opt.cmd) opt.cmd = await q('Command to run for each request (prompt arrives on stdin, or put {prompt})', '');
 if (opt.provider === 'cmd' && !opt.cmd) { console.error('--provider cmd needs --cmd'); process.exit(1); }
 
-// 3. what to run
-if (!opt.app && !opt.run) {
-  const pkg = fs.existsSync(path.join(repo, 'package.json')) ? JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')) : null;
-  const guess = pkg?.scripts?.dev ? 'npm run dev' : pkg?.scripts?.start ? 'npm start' : '';
-  const a = await q('Your app: a URL if it is already running, or the command that starts it', guess);
-  if (!a) { console.error('Nothing to open. Pass --app <url> or --run "<command>".'); process.exit(1); }
-  if (/^https?:\/\//.test(a)) opt.app = a; else opt.run = a;
-}
+// 3. what to run: nothing = the AI browser on any site; --app/--run = a local app behind the proxy
 ask?.close();
 
 // 4. keep main clean: work on a studio branch, so every change can be reviewed and undone
@@ -85,14 +82,16 @@ if (opt.run) {
 }
 
 const port = Number(opt.port || 4810);
-opt.browser ??= cfg.browser;
-const cdp = opt.browser ? 9360 : null;
-await startServer({ repo, app: opt.app, port, host: opt.host || '127.0.0.1', provider: opt.provider, cmd: opt.cmd, sandbox: cfg.sandbox || {}, base, cdp });
-if (cdp) {
-  // one saved profile (logins kept), reused every time; the AI reaches it on the debugging port
-  const os = await import('node:os');
-  const chrome = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((c) => c && fs.existsSync(c));
-  if (!chrome) console.log('No Chrome found for --browser (set CHROME=path).');
-  else spawn(chrome, [`--remote-debugging-port=${cdp}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${path.join(os.homedir(), '.dev-studio-browser')}`, '--no-first-run', `http://localhost:${port}`], { detached: true, stdio: 'ignore' }).unref();
-}
-console.log(`\n  dev-studio is ready: open http://localhost:${port}\n  app ${opt.app} · AI ${opt.provider} · code ${repo}\n  log: ${path.join(repo, '.dev-studio', 'LOG.md')}\n`);
+opt.browser ??= cfg.browser ?? true;
+const cdp = opt.browser ? Number(opt.cdp || cfg.cdp || 9360) : null;
+const settings = { repo, app: opt.app, port, host: opt.host || '127.0.0.1', provider: opt.provider, cmd: opt.cmd, sandbox: cfg.sandbox || {}, sandboxOn: !!(opt.app || opt.sandbox), base, cdp };
+// Restart reloads the server code in place: the app and the AI browser keep running
+let server;
+const boot = async () => {
+  const { startServer } = await import(`../src/server.mjs?v=${Date.now()}`);
+  server = await startServer({ ...settings, onRestart: () => { server.close(); server.closeAllConnections?.(); setTimeout(boot, 300); } });
+  return server;
+};
+await boot();
+if (cdp) await openBrowser({ port, token: server.token, cdp, start: `http://localhost:${port}/` });
+console.log(`\n  dev-studio is ready: open http://localhost:${port}\n  app ${opt.app || 'any site in the AI browser'} · AI ${opt.provider} · code ${repo}\n  log: ${path.join(repo, '.dev-studio', 'LOG.md')}\n`);

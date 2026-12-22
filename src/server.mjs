@@ -6,25 +6,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, session } from './providers.mjs';
 
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public');
-const TAGS = '<script src="/__studio/sandbox.js"></script>';
-const BODY = '<script src="/__studio/widget.js" defer></script>';
 
-export function inject(html) {
+export function inject(html, token = '', withSandbox = true) {
+  const TAGS = withSandbox ? `<script src="/__studio/sandbox.js?t=${token}"></script>` : '', BODY = `<script src="/__studio/widget.js?t=${token}" defer></script>`;
   const h = /<head[^>]*>/i.exec(html);
   html = h ? html.slice(0, h.index + h[0].length) + TAGS + html.slice(h.index + h[0].length) : TAGS + html;
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, BODY + '</body>') : html + BODY;
 }
 
-export function startServer({ repo, app, port = 4810, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp }) {
+export function startServer({ sandboxOn = true,  repo, app, port = 4810, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
   const DIR = path.join(repo, '.dev-studio');
   const CHATS = path.join(DIR, 'chats');
   const LOG = path.join(DIR, 'LOG.md');
   const RULES_FILE = path.join(DIR, 'rules.md');
   fs.mkdirSync(CHATS, { recursive: true });
+  // secret key per install: every API call must carry it, so no other website can drive the AI
+  const TOKEN_FILE = path.join(DIR, 'token');
+  if (!fs.existsSync(TOKEN_FILE)) fs.writeFileSync(TOKEN_FILE, crypto.randomBytes(18).toString('hex'));
+  const TOKEN = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+  const STARTED = Date.now();
+  const SELF = fileURLToPath(import.meta.url).replace(/\?.*$/, '');
+  let lastPage = '';
   const P = PROVIDERS[provider];
   const git = (...a) => { try { return execFileSync('git', a, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); } catch (e) { return String(e.stdout || e.message).trim(); } };
   const isGit = git('rev-parse', '--is-inside-work-tree') === 'true';
@@ -66,6 +73,7 @@ ${cdp ? `The user's page is open in a Chrome you can see and drive over the DevT
       provider, cmd, cwd: repo, model: c.model, effort: c.effort, sessionId: c.provider === provider ? c.sessionId : null, rules: RULES, rulesFile: RULES_FILE,
       onEvent: (t, d) => {
         if (t === 'session') { if (d.id !== c.sessionId) { c.sessionId = d.id; c.provider = provider; save(c); } return; }
+        if (t === 'meta') { Object.assign(c, d); return; }
         if (t === 'result') return c.busy && finish(c, d);
         if (t === 'text' && c.turn) c.turn.text += d.t;
         push(c, t, d);
@@ -127,13 +135,25 @@ ${cdp ? `The user's page is open in a Chrome you can see and drive over the DevT
     const json = (o) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)); };
     if (p === '/widget.js' || p === '/sandbox.js') { res.setHeader('content-type', 'text/javascript; charset=utf-8'); res.setHeader('cache-control', 'no-store'); return res.end(fs.readFileSync(path.join(PUB, p.slice(1)))); }
     if (p === '/sandbox.json') return json(sandbox);
-    if (p === '/info') return json({ provider, models: P.models, efforts: P.efforts || null });
+    if (p === '/' || p === '') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(`<!doctype html><meta charset="utf-8"><title>dev-studio chat</title><body style="margin:0"><script src="/__studio/widget.js?t=${TOKEN}"></script>`); }
+    if (p === '/info') { const c = chats.get(u.searchParams.get('id'));
+      return json({ provider, models: P.models, efforts: P.efforts || null,
+        chat: c && { title: c.title, model: c.model, effort: c.effort, sessionId: c.sessionId, info: c.info ?? null, ctx: c.ctx ?? null, window: c.window ?? null, cost: c.cost ?? null, running: !!c.sess, busy: c.busy },
+        server: { provider, started: STARTED, pid: process.pid, branch: isGit ? git('branch', '--show-current') : '-', head: isGit ? git('rev-parse', '--short', 'HEAD') : '-', node: process.version, stale: fs.statSync(SELF).mtimeMs > STARTED } }); }
+    if (p === '/page' && req.method !== 'POST') return res.end(lastPage);
     if (p === '/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); clients.add(res); res.write(`event: chats\ndata: ${JSON.stringify(list())}\n\n`); req.on('close', () => clients.delete(res)); return; }
-    if (p === '/chats') return json(list());
+    if (p === '/chats') { const q = (u.searchParams.get('q') || '').toLowerCase(); return json(!q ? list() : list().filter((x) => { const c = chats.get(x.id); return c.title.toLowerCase().includes(q) || c.events.some((e) => e.type === 'me' && e.text?.toLowerCase().includes(q)); })); }
     if (p === '/changes') return json(changes());
     if (p === '/chat') { const c = chats.get(u.searchParams.get('id')); if (!c) { res.statusCode = 404; return res.end(); } return json({ id: c.id, title: c.title, model: c.model, effort: c.effort, busy: c.busy, events: c.events }); }
     if (req.method !== 'POST') { res.statusCode = 404; return res.end(); }
     const m = await body(req);
+    if (p === '/page') { if (m.page) lastPage = String(m.page).slice(0, 2000); return res.end('ok'); }
+    if (p === '/restart') {
+      // reload the server code in place once no chat is working; the app and the browser keep running
+      json({ waiting: [...chats.values()].filter((c) => c.busy).map((c) => c.title) });
+      const go = () => { if ([...chats.values()].some((c) => c.busy)) return setTimeout(go, 2000); broadcast('restart', {}); for (const c of chats.values()) c.sess?.stop(); onRestart?.(); };
+      return go();
+    }
     if (p === '/new') return json({ id: newChat(m.model, m.effort).id });
     if (p === '/send') { const c = chats.get(m.chat) || newChat(m.model, m.effort); if (c.busy) { res.statusCode = 409; return res.end('busy'); } send(c, m); return json({ id: c.id }); }
     if (p === '/stop') { chats.get(m.chat)?.sess?.stop(); return res.end('ok'); }
@@ -154,8 +174,15 @@ ${cdp ? `The user's page is open in a Chrome you can see and drive over the DevT
     res.statusCode = 404; res.end();
   }
 
-  const target = new URL(app);
+  // no app: a plain home page with a search box; the AI browser opens here
+  const HOME = `<!doctype html><meta charset="utf-8"><title>dev-studio</title><body style="margin:0;font:15px system-ui;background:#FAF9F5;color:#1F1E1D;display:grid;place-items:center;height:100vh">
+<form onsubmit="event.preventDefault();const v=this.q.value.trim();if(v)location.href=/^[\w-]+(\.[\w-]+)+(\/|$)|^https?:|^localhost/.test(v)?(/^https?:/.test(v)?v:'http://'+v):'https://www.google.com/search?q='+encodeURIComponent(v)" style="width:min(640px,90vw);text-align:center">
+<div style="font-size:22px;font-weight:600;margin-bottom:18px">dev-studio</div>
+<input name="q" autofocus placeholder="Search, or type an address (e.g. localhost:5173)" style="width:100%;padding:14px 18px;border:1px solid #E5E2DA;border-radius:24px;font-size:16px;outline:none">
+<p style="color:#9A968C;font-size:13px">The AI box (bottom right) works on every page you open in this browser. Ctrl+Shift+H hides it.</p></form>`;
+  const target = app ? new URL(app) : null;
   function proxy(req, res) {
+    if (!target) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(inject(HOME, TOKEN, false)); }
     const headers = { ...req.headers, host: target.host, 'accept-encoding': 'gzip, identity' };
     const up = http.request({ hostname: target.hostname, port: target.port || 80, path: req.url, method: req.method, headers }, (r) => {
       const isHtml = /text\/html/.test(r.headers['content-type'] || '');
@@ -164,7 +191,7 @@ ${cdp ? `The user's page is open in a Chrome you can see and drive over the DevT
       r.on('end', () => {
         let buf = Buffer.concat(chunks);
         if (r.headers['content-encoding'] === 'gzip') buf = zlib.gunzipSync(buf);
-        const out = Buffer.from(inject(buf.toString('utf8')));
+        const out = Buffer.from(inject(buf.toString('utf8'), TOKEN, sandboxOn));
         const h = { ...r.headers, 'content-length': out.length }; delete h['content-encoding']; delete h['content-security-policy'];
         res.writeHead(r.statusCode, h); res.end(out);
       });
@@ -174,16 +201,31 @@ ${cdp ? `The user's page is open in a Chrome you can see and drive over the DevT
   }
 
   const server = http.createServer((req, res) => {
-    if (req.url.startsWith('/__studio/')) return api(req, res, req.url.slice(9).split('?')[0]).catch((e) => { res.statusCode = 500; res.end(String(e)); });
+    if (req.url.startsWith('/__studio/') || req.url === '/__studio') {
+      const p = req.url.slice(9).split('?')[0];
+      if (!['/', '', '/widget.js', '/sandbox.js'].includes(p)) {
+        // the box also runs on other sites in the AI browser: cross-site calls are allowed, but only with the secret key
+        res.setHeader('access-control-allow-origin', '*'); res.setHeader('access-control-allow-headers', 'content-type, x-studio-token'); res.setHeader('access-control-allow-private-network', 'true');
+        if (req.method === 'OPTIONS') return res.end();
+        const t = req.headers['x-studio-token'] || new URL(req.url, 'http://x').searchParams.get('t');
+        if (t !== TOKEN) { res.statusCode = 403; return res.end('dev-studio: missing or wrong key'); }
+      } else if (p === '/' || p === '') {
+        // the chat page holds the key: never hand it to another site
+        const o = req.headers.origin || req.headers['sec-fetch-site'] === 'cross-site' && 'x'; if (o && !/^http:\/\/(localhost|127\.0\.0\.1):/.test(o)) { res.statusCode = 403; return res.end(); }
+      }
+      return api(req, res, p).catch((e) => { res.statusCode = 500; res.end(String(e)); });
+    }
     proxy(req, res);
   });
   // websockets (hot reload) pass straight through to the app
   server.on('upgrade', (req, sock, head) => {
+    if (!target) return sock.destroy();
     const up = net.connect(target.port || 80, target.hostname, () => {
       up.write(`${req.method} ${req.url} HTTP/1.1\r\n` + Object.entries({ ...req.headers, host: target.host }).map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n\r\n');
       up.write(head); up.pipe(sock); sock.pipe(up);
     });
     up.on('error', () => sock.destroy()); sock.on('error', () => up.destroy());
   });
+  server.token = TOKEN;
   return new Promise((ok) => server.listen(port, host, () => ok(server)));
 }
