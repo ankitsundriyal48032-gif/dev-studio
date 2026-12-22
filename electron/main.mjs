@@ -1,11 +1,11 @@
 // dev-studio as one desktop app: its own browser (with the AI box on every page) and the dev-studio server, in one package.
 // Cookies, logins and chats are kept: the browser uses a saved profile ("persist:" session) and chats live in the work folder.
-import { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, Menu, dialog } from 'electron';
+import { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, Menu, dialog, utilityProcess, session } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -18,6 +18,7 @@ const BASE = `http://localhost:${PORT}/__studio`, HOME_URL = `http://localhost:$
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setName('dev-studio');
+if (process.platform === 'win32') app.setAppUserModelId('dev-studio');
 app.commandLine.appendSwitch('remote-debugging-port', String(CDP)); // the AI can look at and drive this browser
 app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
 
@@ -30,11 +31,12 @@ async function startServer() {
   fs.mkdirSync(WORK, { recursive: true });
   if (WORK === DEFAULT_WORK && has('git') && !fs.existsSync(path.join(WORK, '.git'))) { git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'dev-studio start'); }
   const provider = ['claude', 'gemini', 'codex'].find(has) || null;
-  const { startServer: start } = await import(pathToFileURL(path.join(ROOT, 'src', 'server.mjs')).href + `?v=${Date.now()}`);
-  server = await start({ repo: WORK, app: null, port: PORT, provider: provider || 'cmd', cmd: provider ? '' : 'echo No AI found: install Claude Code from https://claude.com/claude-code then restart dev-studio',
-    sandbox: {}, sandboxOn: false, base: git('rev-parse', 'HEAD') || 'HEAD', cdp: CDP,
-    onRestart: () => { server.close(); server.closeAllConnections?.(); setTimeout(startServer, 300); } });
-  token = server.token;
+  server?.kill();
+  server = utilityProcess.fork(path.join(HERE, 'server-proc.mjs'), [], { serviceName: 'dev-studio server', stdio: 'inherit' });
+  const ready = new Promise((ok, no) => server.once('message', (msg) => (msg.ready ? ok(msg) : no(new Error(msg.error)))));
+  server.postMessage({ repo: WORK, app: null, port: PORT, provider: provider || 'cmd', cmd: provider ? '' : 'echo No AI found: install Claude Code from https://claude.com/claude-code then restart dev-studio',
+    sandbox: {}, sandboxOn: false, base: git('rev-parse', 'HEAD') || 'HEAD', cdp: CDP });
+  token = (await ready).token;
 }
 
 // pick the code folder the AI works in; a folder on main/master moves to a studio branch first (asked), so main is never edited
@@ -52,7 +54,7 @@ async function chooseFolder() {
     if (g('switch', '-c', nb) === null && g('switch', nb) === null) return dialog.showErrorBox('dev-studio', `Could not switch to ${nb}.`);
   }
   WORK = dir; fs.writeFileSync(CONFIG(), JSON.stringify({ ...readCfg(), work: dir }));
-  server.close(); server.closeAllConnections?.(); await startServer(); navState(); view.webContents.reload();
+  await startServer(); navState(); view.webContents.reload(); return dir;
 }
 
 function layout() { const { width, height } = win.getContentBounds(); bar.setBounds({ x: 0, y: 0, width, height: 44 }); view.setBounds({ x: 0, y: 44, width, height: height - 44 }); }
@@ -64,9 +66,10 @@ function navState() {
 const toUrl = (v) => !v ? HOME_URL : /^https?:\/\//.test(v) ? v : /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/|$)/.test(v) ? `http${v.startsWith('localhost') ? '' : 's'}://${v}` : `https://www.google.com/search?q=${encodeURIComponent(v)}`;
 
 function createWindow() {
-  win = new BaseWindow({ width: 1400, height: 900, title: 'dev-studio', backgroundColor: '#FAF9F5' });
+  win = new BaseWindow({ width: 1400, height: 900, title: 'dev-studio', backgroundColor: '#FAF9F5', icon: path.join(HERE, 'icon.png') });
   bar = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'bar-preload.cjs') } });
   view = new WebContentsView({ webPreferences: { preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, sandbox: false, partition: 'persist:dev-studio' } });
+  view.webContents.setUserAgent(view.webContents.getUserAgent() + ' dev-studio-app');
   win.contentView.addChildView(bar); win.contentView.addChildView(view);
   bar.webContents.loadFile(path.join(HERE, 'toolbar.html'));
   view.webContents.loadURL(HOME_URL);
@@ -88,6 +91,7 @@ function createWindow() {
 }
 
 // the box's calls: only to this app's own server, with the key added here
+ipcMain.handle('pick-folder', () => chooseFolder());
 ipcMain.on('studio-config', (e) => { e.returnValue = { port: PORT }; });
 ipcMain.handle('studio-api', async (_e, m) => {
   if (!String(m?.url).startsWith(BASE + '/')) throw new Error('not allowed');
@@ -128,7 +132,9 @@ app.whenReady().then(async () => {
     const { dialog } = await import('electron');
     dialog.showErrorBox('dev-studio', `Could not start: ${e.message}\nIs another dev-studio already running on port ${PORT}?`); app.quit(); return;
   }
+  session.fromPartition('persist:dev-studio').webRequest.onBeforeRequest({ urls: ['http://localhost:4810/widget.js*'] }, (_d, cb) => cb({ cancel: true }));
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => server?.kill());
 app.on('web-contents-created', (_e, c) => c.on('will-attach-webview', (ev) => ev.preventDefault()));

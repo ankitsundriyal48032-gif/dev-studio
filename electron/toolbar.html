@@ -8,12 +8,11 @@
 </style>
 <button id="b" title="Back (Alt+Left)">&#8592;</button><button id="f" title="Forward (Alt+Right)">&#8594;</button><button id="r" title="Reload (F5)">&#8635;</button><button id="h" title="Home">&#8962;</button>
 <input id="u" placeholder="Search, or type an address" spellcheck="false">
-<button class="fold" id="d" title="Folder the AI works in">&#128193; <span id="dn">folder</span></button>
 <button class="ai" id="t" title="Show or hide the AI box (Ctrl+Shift+H)">&#10035; AI</button>
 <script>
   const $ = (i) => document.getElementById(i);
-  $('b').onclick = () => bar.send('back'); $('f').onclick = () => bar.send('forward'); $('r').onclick = () => bar.send('reload'); $('h').onclick = () => bar.send('home'); $('t').onclick = () => bar.send('toggle'); $('d').onclick = () => bar.send('folder');
+  $('b').onclick = () => bar.send('back'); $('f').onclick = () => bar.send('forward'); $('r').onclick = () => bar.send('reload'); $('h').onclick = () => bar.send('home'); $('t').onclick = () => bar.send('toggle');
   $('u').onkeydown = (e) => { if (e.key === 'Enter') { bar.send('go', $('u').value.trim()); $('u').blur(); } };
   $('u').onfocus = () => $('u').select();
-  bar.on((s) => { $('dn').textContent = s.folder; $('d').title = 'AI works in ' + s.folderPath + ' (click to change)'; if (document.activeElement !== $('u')) $('u').value = s.url.startsWith('http://localhost:') && s.home ? '' : s.url; $('b').disabled = !s.back; $('f').disabled = !s.forward; });
+  bar.on((s) => { if (document.activeElement !== $('u')) $('u').value = s.url.startsWith('http://localhost:') && s.home ? '' : s.url; $('b').disabled = !s.back; $('f').disabled = !s.forward; });
 </script>

@@ -33,14 +33,15 @@
       "electron/**",
       "src/**",
       "public/**",
-      "package.json"
+      "package.json",
+      "!**/*.md"
     ],
     "directories": {
       "output": "dist"
     },
     "win": {
       "target": "nsis",
-      "icon": "extension/icon128.png"
+      "icon": "electron/icon.ico"
     },
     "nsis": {
       "oneClick": true,

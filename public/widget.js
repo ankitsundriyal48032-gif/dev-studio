@@ -72,6 +72,7 @@
   .empty{color:#9A968C;text-align:center;margin-top:28%;font-size:13px;line-height:1.7}
   .mic.on{background:#FDECEC;border-color:#F5B5B5;color:#9B1C1C}
   .queue{margin:0 0 6px}.qi{display:flex;align-items:center;gap:6px;font-size:12px;background:#F6E9DA;border-radius:8px;padding:4px 6px;margin-bottom:4px}.qi span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7A5A2F}.qi .chip{padding:1px 7px}
+  .panel.full{left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;border-radius:0!important}.panel.full .rz{display:none}
   :host(.sa) .fab,:host(.sa) .sbx,:host(.sa) .tool-btn,:host(.sa) .rz,:host(.sa) [data-a=min],:host(.sa) [data-a=popout]{display:none!important}:host(.sa) .head{cursor:default}
   :host(.sa) .panel{left:0;top:0;right:0;bottom:0;width:auto;height:auto;border:0;border-radius:0;box-shadow:none}
   .ib.rf{display:none}:host(.sa) .ib.rf{display:inline-block}
@@ -81,7 +82,7 @@
   <div class="panel">
     <div class="head"><button class="ib title" data-a="settings" title="Settings: model, context, server">✳ dev-studio ▾</button>
       <button class="ib" data-a="history" title="All chats">History</button><button class="ib" data-a="changes" title="Every saved edit, with undo">Changes</button><button class="ib" data-a="restart" title="Restart the dev-studio server so it runs its newest code. It waits until no chat is working; chats stay.">Restart</button>
-      <button class="ib" data-a="popout" title="Open the chat in its own window: it does not reload when the page does">⧉</button><button class="ib rf" data-a="refresh" title="Reload this chat window only">↻</button>
+      <button class="ib" data-a="full" title="Full-screen chat (Ctrl+Shift+F); again to go back">⤢</button><button class="ib" data-a="popout" title="Open the chat in its own window: it does not reload when the page does">⧉</button><button class="ib rf" data-a="refresh" title="Reload this chat window only">↻</button>
       <button class="ib" data-a="min" title="Hide">—</button></div>
     <div class="tabs"></div>
     <div class="body"></div>
@@ -141,6 +142,10 @@
   // open / hide, drag
   const open = (v) => { panel.classList.toggle('open', v); $('.fab').style.display = v ? 'none' : 'block'; localStorage.liveEditOpen = v ? '1' : ''; };
   $('.fab').onclick = () => open(true); root.querySelector('[data-a=min]').onclick = () => open(false); open(SA || !!localStorage.liveEditOpen);
+  // full-screen chat: fills the window; pressing again puts the box back exactly where and how big it was
+  const full = () => { panel.classList.toggle('full'); root.querySelector('[data-a=full]').textContent = panel.classList.contains('full') ? '⤡' : '⤢'; if (!panel.classList.contains('open')) open(true); };
+  root.querySelector('[data-a=full]').onclick = full;
+  addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopImmediatePropagation(); full(); } }, true);
   root.querySelector('[data-a=popout]').onclick = () => { window.open(API + '/?t=' + TK, 'studio-chat', 'width=480,height=780'); open(false); };
   root.querySelector('[data-a=refresh]').onclick = () => location.reload();
   const restartB = root.querySelector('[data-a=restart]');
@@ -278,14 +283,16 @@
     const { chat: c, server: s } = await r.json(); const k = (n) => (n == null ? 'not known yet' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n));
     const row = (a, b) => `<div class="item"><span class="t">${esc(a)}</span><span class="w">${esc(String(b))}</span></div>`;
     const pct = c?.ctx && c?.window ? ` (${Math.round((c.ctx / c.window) * 100)}%)` : '';
-    openSheet('settings', '<h4>This chat</h4>' + (c ? [
+    const pick = bridge?.pickFolder ? ' <a href="#" data-pickfolder>Change</a>' : '';
+    openSheet('settings', `<h4>Folder the AI works in</h4><div class="item"><span class="t" title="${esc(s.repo || '')}">${esc(s.repo || '-')}</span><span class="w">${esc(s.branch || '')}${pick}</span></div>` + '<h4>This chat</h4>' + (c ? [
       row('Provider', s.provider), row('Model', c.info?.model || c.model), row('Effort', c.effort),
       row('Context used', `${k(c.ctx)} of ${k(c.window)} tokens${pct}`), row('Cost so far (this run)', c.cost != null ? '$' + c.cost.toFixed(2) : 'not known yet'),
       ...(s.provider === 'claude' ? [row('Claude Code version', c.info?.version || 'not known yet'), row('Edit permission', c.info?.permissionMode || 'not known yet'), row('Tools', c.info ? c.info.tools : 'not known yet'),
       row('Connected services (MCP)', c.info?.mcp.join(', ') || 'none')] : []), row('State', c.busy ? 'working' : c.running ? 'ready' : 'asleep (starts on next message)'), row('Session', c.sessionId || 'new'),
     ].join('') + '<p class="w" style="font-size:11.5px;color:#9A968C">Model and effort are changed at the bottom of the chat. Context and version fill in after the first reply since the server started.</p>' : '<div class="empty">Open or start a chat.</div>')
       + '<h4>dev-studio server</h4>' + [row('Code', s.stale ? 'OLD: changed since start, press Restart' : 'current'), row('Started', new Date(s.started).toLocaleString()),
-        row('Branch', `${s.branch} @ ${s.head}`), row('Node', s.node), row('Process', s.pid)].join(''));
+        row('Node', s.node), row('Process', s.pid)].join(''));
+    sheet.querySelector('[data-pickfolder]')?.addEventListener('click', async (e) => { e.preventDefault(); await bridge.pickFolder(); });
   };
   root.addEventListener('click', async (e) => { const h = e.target.dataset?.undo; if (!h) return; e.preventDefault(); if (!confirm(`Undo edit ${h}? A new commit reverses it and the page reloads.`)) return;
     const r = await (await post('/undo', { commit: h })).json(); if (/conflict|error/i.test(r.out)) alert('Could not undo cleanly:\n' + r.out.slice(0, 400)); });

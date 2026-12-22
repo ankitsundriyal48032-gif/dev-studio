@@ -139,7 +139,7 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
     if (p === '/info') { const c = chats.get(u.searchParams.get('id'));
       return json({ provider, models: P.models, efforts: P.efforts || null,
         chat: c && { title: c.title, model: c.model, effort: c.effort, sessionId: c.sessionId, info: c.info ?? null, ctx: c.ctx ?? null, window: c.window ?? null, cost: c.cost ?? null, running: !!c.sess, busy: c.busy },
-        server: { provider, started: STARTED, pid: process.pid, branch: isGit ? git('branch', '--show-current') : '-', head: isGit ? git('rev-parse', '--short', 'HEAD') : '-', node: process.version, stale: fs.statSync(SELF).mtimeMs > STARTED } }); }
+        server: { provider, started: STARTED, pid: process.pid, repo, branch: isGit ? git('branch', '--show-current') || '-' : 'not a git folder', head: isGit ? (git('rev-parse', '--verify', '-q', '--short', 'HEAD').replace(/^(Command failed|fatal).*/s, '') || 'no commits yet') : '-', node: process.version, stale: fs.statSync(SELF).mtimeMs > STARTED } }); }
     if (p === '/page' && req.method !== 'POST') return res.end(lastPage);
     if (p === '/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); clients.add(res); res.write(`event: chats\ndata: ${JSON.stringify(list())}\n\n`); req.on('close', () => clients.delete(res)); return; }
     if (p === '/chats') { const q = (u.searchParams.get('q') || '').toLowerCase(); return json(!q ? list() : list().filter((x) => { const c = chats.get(x.id); return c.title.toLowerCase().includes(q) || c.events.some((e) => e.type === 'me' && e.text?.toLowerCase().includes(q)); })); }
@@ -182,7 +182,7 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
 <p style="color:#9A968C;font-size:13px">The AI box (bottom right) works on every page you open in this browser. Ctrl+Shift+H hides it.</p></form>`;
   const target = app ? new URL(app) : null;
   function proxy(req, res) {
-    if (!target) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(inject(HOME, TOKEN, false)); }
+    if (!target) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(/dev-studio-app/.test(req.headers['user-agent'] || '') ? HOME : inject(HOME, TOKEN, false)); }
     const headers = { ...req.headers, host: target.host, 'accept-encoding': 'gzip, identity' };
     const up = http.request({ hostname: target.hostname, port: target.port || 80, path: req.url, method: req.method, headers }, (r) => {
       const isHtml = /text\/html/.test(r.headers['content-type'] || '');
