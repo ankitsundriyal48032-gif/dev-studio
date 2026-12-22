@@ -17,22 +17,35 @@ Open your local web app with an AI coding box floating on top. Mark something on
 
 ## Run
 
-Needs Node 18+ and git. Install the AI CLI you want (`claude`, `gemini` or `codex`) and sign in to it once.
+Needs Node 18+, git and Chrome. Install the AI CLI you want (`claude`, `gemini` or `codex`) and sign in to it once.
 
 ```bash
-# from your project folder: it asks what to run (suggests npm run dev)
+# in the folder the AI should work in
 npx github:ankitsundriyal48032-gif/dev-studio
+```
 
-# or say it all
+This opens the **AI browser**: Chrome with its own saved profile (logins kept), on a search page. The AI can also see and drive this browser.
+
+**First time only:** in that browser open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and pick the `extension` folder (the command prints its path). Pin the dev-studio icon next to the three dots.
+
+Then on any page: click the icon (or Alt+Shift+S) to show the floating box on that tab. It stays on that tab as you browse; click again to hide. Ctrl+Shift+H also hides it.
+
+A local app of your own, with the sandbox (saves held back) and every change committed:
+
+```bash
 npx github:ankitsundriyal48032-gif/dev-studio --run "npm run dev"
 npx github:ankitsundriyal48032-gif/dev-studio --app http://localhost:5173 --provider gemini
 npx github:ankitsundriyal48032-gif/dev-studio --git https://github.com/you/your-app --run "npm run dev"
 npx github:ankitsundriyal48032-gif/dev-studio --provider cmd --cmd "aider --yes --message {prompt}"
 ```
 
-Then open **http://localhost:4810**.
+On a VM: add `--host 0.0.0.0 --no-browser` and reach it through an SSH tunnel (`ssh -L 4820:localhost:4820 vm`). Do not open the port to the internet.
 
-On a VM: add `--host 0.0.0.0` and reach it through an SSH tunnel (`ssh -L 4810:localhost:4810 vm`) or a firewall rule limited to your IP. There is no login on the box, so do not open it to the internet.
+## Safety
+
+- The server only listens on this computer. Every call needs a secret key made at install (`.dev-studio/token`). Websites cannot get it: only the extension may ask for it, and the box's calls go through the extension.
+- The AI browser is a separate Chrome profile; your normal Chrome is never touched.
+- On a local app (`--app`/`--run`) the sandbox holds back saves the page makes. On other sites it is off.
 
 ## Options
 
@@ -44,7 +57,10 @@ On a VM: add `--host 0.0.0.0` and reach it through an SSH tunnel (`ssh -L 4810:l
 | `--git <url>` | clone first, then work in it |
 | `--provider` | `claude` (default), `gemini`, `codex`, `cmd` |
 | `--cmd "<cmd>"` | with `cmd`: prompt arrives on stdin, or put `{prompt}` |
-| `--port` | default 4810 |
+| `--port` | default 4820 |
+| `--no-browser` | do not open the AI browser |
+| `--cdp <n>` | AI browser control port (default 9360) |
+| `--sandbox` | hold back saves on every site |
 | `--host` | default 127.0.0.1 |
 | `--no-branch` | stay on the current branch |
 

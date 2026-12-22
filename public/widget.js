@@ -8,7 +8,15 @@
   // the secret key arrives in this script's own URL (?t=); every call to the server carries it, so other sites cannot drive the AI
   const TK = new URL(document.currentScript?.src || window.__studioSrc || location.href, location.href).searchParams.get('t') || window.__studioToken || '';
   window.__studioToken = TK;
-  const sf = (u, o = {}) => fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-studio-token': TK } });
+  // inside the extension, calls go through it: Chrome stops websites from talking to programs on this computer
+  const relay = window.__studioRelay && typeof chrome !== 'undefined' && chrome.runtime?.id;
+  const sf = (u, o = {}) => !relay ? fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-studio-token': TK } })
+    : chrome.runtime.sendMessage({ type: 'studio-api', url: u, method: o.method || 'GET', body: o.body ?? null })
+      .then((x) => { if (!x) throw new Error('dev-studio is not running'); return new Response(x.text, { status: x.status, headers: { 'content-type': x.type || 'text/plain' } }); });
+  // live events: EventSource, or a stream relayed by the extension
+  const events = (u) => { if (!relay) return new EventSource(u); const fns = {}, port = chrome.runtime.connect({ name: 'studio-events' });
+    port.onMessage.addListener((m) => (fns[m.event] || []).forEach((f) => f({ data: m.data }))); port.postMessage({ url: u });
+    return { addEventListener: (t, f) => (fns[t] = fns[t] || []).push(f) }; };
   const SA = location.origin + location.pathname === API + '/'; // the chat in its own window: it keeps running when the app tab reloads
   const host = document.createElement('div'); host.id = 'live-edit-root'; document.body.appendChild(host);
   if (SA) host.className = window.parent !== window ? 'sa framed' : 'sa';
@@ -136,7 +144,7 @@
     if (!r?.ok) return alert('The dev-studio server did not answer. Start it again with the dev-studio command.');
     const { waiting } = await r.json(); restartB.textContent = waiting.length ? `Restart after ${waiting.length} chat${waiting.length > 1 ? 's' : ''} finish` : 'Restarting…'; };
   // the window's page for the AI = the page last seen by the in-page box (standalone has no page of its own)
-  const pageNow = () => location.pathname + location.search;
+  const pageNow = () => location.href; // full address: the box runs on any site
   if (!SA) { let last = ''; const ping = () => { if (pageNow() !== last) { last = pageNow(); post('/page', { page: last }); } }; ping(); setInterval(ping, 1500); }
   $('.head').onmousedown = (e) => { if (SA || e.target.closest('button')) return; const r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
     const mv = (ev) => { panel.style.left = ev.clientX - dx + 'px'; panel.style.top = ev.clientY - dy + 'px'; panel.style.right = 'auto'; panel.style.bottom = 'auto'; };
@@ -323,6 +331,17 @@
     await deliver(payload);
   }
   go.onclick = send; addEventListener('studio-enter', () => send());
+  // without the sandbox script (extension on any site), keep typed keys away from the page's own shortcuts here
+  if (!window.__studioSandbox) for (const t of ['keydown', 'keypress', 'keyup']) {
+    const stop = (e) => { if (!e.composedPath().includes(host)) return; e.stopImmediatePropagation();
+      if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); hideAll(true); return; }
+      if (t === 'keydown' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.composedPath()[0] === ta) { e.preventDefault(); send(); } };
+    addEventListener(t, stop, true); host.addEventListener(t, (e) => e.stopPropagation());
+  }
+  // the extension's toolbar icon shows / hides the box
+  addEventListener('studio-show', (e) => { hideAll(!e.detail); if (e.detail) open(true); });
+  // some sites rebuild the page: put the box back if it gets removed
+  new MutationObserver(() => { if (!host.isConnected) (document.body || document.documentElement).appendChild(host); }).observe(document.documentElement, { childList: true, subtree: true });
   // keep the typed draft (per tab) through reloads and tab switches
   const draftKey = () => 'studioDraft:' + (cur || 'new');
   // preview of the draft, only when it holds a table, list or heading (plain sentences need none)
@@ -331,7 +350,7 @@
   const loadDraft = () => { ta.value = localStorage.getItem(draftKey()) || ''; paintPv(); };
 
   // live events from the server (all chats; each goes to its own tab)
-  const es = new EventSource(API + '/events?t=' + TK);
+  const es = events(API + '/events?t=' + TK);
   let restarted = false;
   es.addEventListener('chats', (e) => { chatsList = JSON.parse(e.data); paintTabs(); if (restarted) { restarted = false; for (const id of openTabs) view(id).loaded = false; show(cur); } });
   // the server restarts (new code): the stream reconnects by itself; then each open chat is read again

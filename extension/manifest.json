@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "dev-studio",
+  "version": "0.2.0",
+  "description": "Click the icon to show the dev-studio AI box on this tab. Needs the dev-studio command running on this computer.",
+  "action": { "default_title": "dev-studio: show / hide the AI box", "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" } },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["scripting", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Show / hide the AI box" } }
+}

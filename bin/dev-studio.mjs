@@ -17,7 +17,7 @@ const HELP = `dev-studio [options]
   --git <url>        clone this repo first (into ./<name>), then work in it
   --provider <name>  claude (default) | gemini | codex | cmd
   --cmd "<command>"  with --provider cmd: any CLI that edits code, prompt on stdin or as {prompt}
-  --port <n>         dev-studio address port (default 4810)
+  --port <n>         dev-studio address port (default 4820)
   --host <ip>        listen address (default 127.0.0.1; use 0.0.0.0 on a VM, then tunnel or firewall it)
   --no-browser       do not open the AI browser (just serve the box at the address)
   --cdp <n>          AI browser control port (default 9360)
@@ -81,7 +81,7 @@ if (opt.run) {
   });
 }
 
-const port = Number(opt.port || 4810);
+const port = Number(opt.port || 4820);
 opt.browser ??= cfg.browser ?? true;
 const cdp = opt.browser ? Number(opt.cdp || cfg.cdp || 9360) : null;
 const settings = { repo, app: opt.app, port, host: opt.host || '127.0.0.1', provider: opt.provider, cmd: opt.cmd, sandbox: cfg.sandbox || {}, sandboxOn: !!(opt.app || opt.sandbox), base, cdp };
@@ -92,6 +92,9 @@ const boot = async () => {
   server = await startServer({ ...settings, onRestart: () => { server.close(); server.closeAllConnections?.(); setTimeout(boot, 300); } });
   return server;
 };
+// the Chrome extension carries its own copy of the box (extensions may not run downloaded code): keep it current
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+try { fs.copyFileSync(path.join(ROOT, 'public/widget.js'), path.join(ROOT, 'extension/widget.js')); } catch {}
 await boot();
-if (cdp) await openBrowser({ port, token: server.token, cdp, start: `http://localhost:${port}/` });
+if (cdp) await openBrowser({ cdp, start: `http://localhost:${port}/` });
 console.log(`\n  dev-studio is ready: open http://localhost:${port}\n  app ${opt.app || 'any site in the AI browser'} · AI ${opt.provider} · code ${repo}\n  log: ${path.join(repo, '.dev-studio', 'LOG.md')}\n`);

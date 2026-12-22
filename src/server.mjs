@@ -19,7 +19,7 @@ export function inject(html, token = '', withSandbox = true) {
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, BODY + '</body>') : html + BODY;
 }
 
-export function startServer({ sandboxOn = true,  repo, app, port = 4810, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
+export function startServer({ sandboxOn = true,  repo, app, port = 4820, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
   const DIR = path.join(repo, '.dev-studio');
   const CHATS = path.join(DIR, 'chats');
   const LOG = path.join(DIR, 'LOG.md');
@@ -203,6 +203,13 @@ ${cdp ? `The user's page is open in a Chrome you can see and drive over the DevT
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/__studio/') || req.url === '/__studio') {
       const p = req.url.slice(9).split('?')[0];
+      if (p === '/key') {
+        // only the dev-studio Chrome extension may fetch the key (websites cannot fake this origin)
+        // a website cannot send this header: browsers ask first (preflight), and that is refused below
+        const o = req.headers.origin || '';
+        if (req.method !== 'GET' || req.headers['x-dev-studio-ext'] !== '1' || (o && !o.startsWith('chrome-extension://'))) { res.statusCode = 403; return res.end(); }
+        return res.end(TOKEN);
+      }
       if (!['/', '', '/widget.js', '/sandbox.js'].includes(p)) {
         // the box also runs on other sites in the AI browser: cross-site calls are allowed, but only with the secret key
         res.setHeader('access-control-allow-origin', '*'); res.setHeader('access-control-allow-headers', 'content-type, x-studio-token'); res.setHeader('access-control-allow-private-network', 'true');

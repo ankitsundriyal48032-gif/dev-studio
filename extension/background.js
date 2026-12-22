@@ -1,0 +1,57 @@
+// Toolbar icon: show or hide the dev-studio box on this tab. The tab keeps it while you move between pages.
+// The box's code and the secret key come from the dev-studio server on this computer (only an extension may ask it for the key).
+const PORT = 4820; // shortcut: fixed port; make it a setting if someone runs dev-studio on another port
+const BASE = `http://localhost:${PORT}/__studio`;
+let key = null;
+
+async function show(tabId, on) {
+  // the key is asked for each time, so a restarted dev-studio still works; only an extension may ask for it
+  if (on || !key) { const r = await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } }); if (!r.ok) throw new Error('dev-studio is not running'); key = (await r.text()).trim(); }
+  const target = { tabId };
+  await chrome.scripting.executeScript({ target, func: (src, token) => { window.__studioSrc = src; window.__studioToken = token; window.__studioRelay = true; }, args: [`${BASE}/widget.js?t=${key}`, key] });
+  if (on) await chrome.scripting.executeScript({ target, files: ['widget.js'] }); // runs once per page; widget.js skips itself if already there
+  await chrome.scripting.executeScript({ target, func: (on) => window.dispatchEvent(new CustomEvent('studio-show', { detail: on })), args: [on] });
+}
+
+const isOn = async (tabId) => (await chrome.storage.session.get(String(tabId)))[tabId] === true;
+const setOn = (tabId, v) => chrome.storage.session.set({ [tabId]: v });
+const badge = (tabId, on) => chrome.action.setBadgeText({ tabId, text: on ? 'on' : '' });
+
+async function toggle(tab) {
+  const on = !(await isOn(tab.id));
+  try { await show(tab.id, on); await setOn(tab.id, on); badge(tab.id, on); }
+  catch (e) { chrome.action.setBadgeText({ tabId: tab.id, text: '!' }); chrome.action.setTitle({ tabId: tab.id, title: 'dev-studio is not running on this computer, or this page cannot be changed (Chrome pages, the web store). Start it with: npx github:ankitsundriyal48032-gif/dev-studio' }); }
+}
+chrome.action.onClicked.addListener(toggle);
+chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+  if (info.status === 'complete' && (await isOn(tabId))) { show(tabId, true).then(() => badge(tabId, true)).catch(() => {}); }
+});
+chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(String(tabId)));
+
+// the box's calls, relayed: only to this computer's dev-studio, with the key added here
+const ours = (u) => u.startsWith(BASE + '/');
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.type !== 'studio-api' || !ours(m.url)) return;
+  (async () => {
+    if (!key) key = (await (await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } })).text()).trim();
+    const r = await fetch(m.url, { method: m.method, body: m.body, headers: { 'x-studio-token': key, 'content-type': 'application/json' } });
+    return { status: r.status, type: r.headers.get('content-type'), text: await r.text() };
+  })().then(reply, () => reply(null));
+  return true;
+});
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'studio-events') return;
+  const stop = new AbortController();
+  port.onDisconnect.addListener(() => stop.abort());
+  port.onMessage.addListener(async ({ url }) => {
+    if (!ours(url)) return port.disconnect();
+    try {
+      if (!key) key = (await (await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } })).text()).trim();
+      const r = await fetch(url, { signal: stop.signal, headers: { 'x-studio-token': key } });
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
+        while ((i = buf.indexOf('\n\n')) > -1) { const block = buf.slice(0, i); buf = buf.slice(i + 2);
+          const ev = /^event: (.*)$/m.exec(block)?.[1] || 'message', data = /^data: (.*)$/m.exec(block)?.[1]; if (data != null) port.postMessage({ event: ev, data }); } }
+    } catch {}
+  });
+});
