@@ -3,9 +3,57 @@
   "version": "0.1.0",
   "description": "Open your local web app with an AI coding box floating on it. Mark things on the page, ask, watch it change live. Claude Code, Gemini CLI, Codex or any CLI.",
   "type": "module",
-  "bin": { "dev-studio": "bin/dev-studio.mjs" },
-  "files": ["bin", "src", "public"],
-  "scripts": { "test": "node test/selftest.mjs" },
-  "engines": { "node": ">=18" },
-  "license": "MIT"
+  "bin": {
+    "dev-studio": "bin/dev-studio.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "public"
+  ],
+  "scripts": {
+    "test": "node test/selftest.mjs",
+    "app": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "electron/main.mjs",
+  "productName": "dev-studio",
+  "build": {
+    "appId": "io.github.devstudio",
+    "productName": "dev-studio",
+    "files": [
+      "electron/**",
+      "src/**",
+      "public/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "extension/icon128.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "dev-studio",
+      "artifactName": "dev-studio-Setup.exe"
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "AppImage"
+    }
+  }
 }

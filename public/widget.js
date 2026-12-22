@@ -10,11 +10,15 @@
   window.__studioToken = TK;
   // inside the extension, calls go through it: Chrome stops websites from talking to programs on this computer
   const relay = window.__studioRelay && typeof chrome !== 'undefined' && chrome.runtime?.id;
-  const sf = (u, o = {}) => !relay ? fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-studio-token': TK } })
+  // inside the dev-studio app, calls go straight to the app (no network, no website rules)
+  const bridge = window.__studioBridge;
+  const sf = (u, o = {}) => bridge ? bridge.api({ url: u, method: o.method || 'GET', body: o.body ?? null }).then((x) => new Response(x.text, { status: x.status, headers: { 'content-type': x.type || 'text/plain' } }))
+    : !relay ? fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-studio-token': TK } })
     : chrome.runtime.sendMessage({ type: 'studio-api', url: u, method: o.method || 'GET', body: o.body ?? null })
       .then((x) => { if (!x) throw new Error('dev-studio is not running'); return new Response(x.text, { status: x.status, headers: { 'content-type': x.type || 'text/plain' } }); });
   // live events: EventSource, or a stream relayed by the extension
-  const events = (u) => { if (!relay) return new EventSource(u); const fns = {}, port = chrome.runtime.connect({ name: 'studio-events' });
+  const events = (u) => { if (bridge) { const fns = {}; bridge.events(u, (ev, data) => (fns[ev] || []).forEach((f) => f({ data }))); return { addEventListener: (t, f) => (fns[t] = fns[t] || []).push(f) }; }
+    if (!relay) return new EventSource(u); const fns = {}, port = chrome.runtime.connect({ name: 'studio-events' });
     port.onMessage.addListener((m) => (fns[m.event] || []).forEach((f) => f({ data: m.data }))); port.postMessage({ url: u });
     return { addEventListener: (t, f) => (fns[t] = fns[t] || []).push(f) }; };
   const SA = location.origin + location.pathname === API + '/'; // the chat in its own window: it keeps running when the app tab reloads
@@ -151,7 +155,7 @@
     document.addEventListener('mousemove', mv); document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', mv); keepBox(); }, { once: true }); };
   // Ctrl+Shift+H hides the whole box (button, panel, banner) and brings it back; remembered
   const hideAll = (v) => { host.style.display = v ? 'none' : ''; localStorage.studioHidden = v ? '1' : ''; };
-  hideAll(!!localStorage.studioHidden); addEventListener('studio-toggle', () => hideAll(true));
+  hideAll(!!localStorage.studioHidden); addEventListener('studio-toggle', () => hideAll(host.style.display !== 'none'));
   addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && (e.key === 'H' || e.key === 'h')) { e.preventDefault(); hideAll(host.style.display !== 'none'); } }, true);
   // resize from any edge or corner; size and place are remembered
   const keepBox = () => { const r = panel.getBoundingClientRect(); localStorage.studioBox = JSON.stringify([r.left, r.top, r.width, r.height]); };
