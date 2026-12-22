@@ -91,7 +91,9 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
       let commit = '';
       // commit only the files this chat edited, so parallel chats get separate commits (and separate undo)
       if (isGit && t) {
-        const touched = t.files.size ? [...t.files] : [...git('diff', '--name-only').split('\n'), ...git('ls-files', '--others', '--exclude-standard').split('\n')].filter(Boolean).map((f) => path.resolve(repo, f));
+        // never sweep in other changes in the folder (another window's work): only files this chat's own Edit/Write touched
+        // shortcut: files changed only through a shell command are not committed; track them if that is ever needed
+        const touched = [...t.files];
         const mine = touched.map((f) => path.relative(repo, f).replace(/\\/g, '/')).filter((f) => !f.startsWith('.dev-studio') && git('status', '--porcelain', '--', f));
         if (mine.length) {
           const before = git('rev-parse', '--short', 'HEAD');

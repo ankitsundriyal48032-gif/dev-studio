@@ -103,7 +103,9 @@ ipcMain.on('studio-events', async (e, id, url) => {
   if (!String(url).startsWith(BASE + '/')) return;
   const sender = e.sender, stop = new AbortController();
   streams.get(sender.id)?.abort(); streams.set(sender.id, stop);
-  sender.once('did-start-navigation', () => stop.abort()); sender.once('destroyed', () => stop.abort());
+  // only a real page load ends the stream; in-page route changes and frames loading must not cut the box off
+  const nav = (e) => { if (e.isMainFrame && !e.isSameDocument) { stop.abort(); sender.off('did-start-navigation', nav); } };
+  sender.on('did-start-navigation', nav); sender.once('destroyed', () => stop.abort());
   try {
     const r = await fetch(url, { signal: stop.signal, headers: { 'x-studio-token': token } });
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
