@@ -31,7 +31,7 @@
   .me img{max-width:100%;border-radius:6px;margin-top:6px;display:block}
   .pickchip{display:inline-block;font-size:11.5px;color:#7A5A2F;background:#F6E9DA;border-radius:5px;padding:1px 6px;margin:0 3px 3px 0}
   .ai{margin:6px 0;white-space:pre-wrap}.ai code{background:#EFECE4;padding:0 4px;border-radius:4px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
-  details{margin:3px 0;color:#6B6860;font-size:12.5px}summary{cursor:pointer;list-style:none;padding:2px 0;outline:none}summary::-webkit-details-marker{display:none}
+  details.steps>.in{padding-left:12px;border-left:2px solid #EDEAE3;margin:2px 0 6px 5px}details.steps>summary{color:#9A968C}details{margin:3px 0;color:#6B6860;font-size:12.5px}summary{cursor:pointer;list-style:none;padding:2px 0;outline:none}summary::-webkit-details-marker{display:none}
   summary:before{content:"›";display:inline-block;width:12px;transition:transform .15s}details[open] summary:before{transform:rotate(90deg)}
   .tool b{color:#1F1E1D;font-weight:600}.tool.ok summary:after{content:" ✓";color:#5C8A4E}.tool.err summary:after{content:" ✕";color:#B5453A}.tool.run summary:after{content:" …"}
   pre{white-space:pre-wrap;background:#F7F6F2;border-radius:6px;padding:6px 8px;margin:4px 0 4px 12px;max-height:200px;overflow:auto;font:12px ui-monospace,Consolas,monospace;color:#3D3B37}
@@ -138,18 +138,21 @@
   const diff = (i) => i.old_string != null ? `<span class="del">${esc(i.old_string).replace(/^/gm, '- ')}</span><span class="add">${esc(i.new_string).replace(/^/gm, '+ ')}</span>` : esc(JSON.stringify(i, null, 1).slice(0, 1500));
   function apply(ev) {
     const v = view(ev.chat), el = v.el;
-    if (ev.type === 'me') { const d = document.createElement('div'); d.className = 'me'; d.innerHTML = (ev.marks ? `<span class="pickchip">${ev.marks} mark${ev.marks > 1 ? 's' : ''}</span>` : '') + (ev.images ? `<span class="pickchip">${ev.images} image${ev.images > 1 ? 's' : ''}</span>` : '') + (ev.marks || ev.images ? '<br>' : '') + esc(ev.text); el.appendChild(d); v.aiEl = v.thinkEl = null; v.busy = true; }
-    if (ev.type === 'think') { if (!v.thinkEl) { v.thinkEl = document.createElement('details'); v.thinkEl.innerHTML = '<summary>Thinking</summary><pre></pre>'; el.appendChild(v.thinkEl); v.aiEl = null; } v.thinkEl.querySelector('pre').textContent += ev.t; }
-    if (ev.type === 'text') { if (!v.aiEl) { v.aiEl = document.createElement('div'); v.aiEl.className = 'ai'; v.aiEl._raw = ''; el.appendChild(v.aiEl); v.thinkEl = null; } v.aiEl._raw += ev.t; v.aiEl.innerHTML = md(v.aiEl._raw); }
+    const stick = ev.type === 'me' || body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+    if (ev.type === 'me') { const d = document.createElement('div'); d.className = 'me'; d.innerHTML = (ev.marks ? `<span class="pickchip">${ev.marks} mark${ev.marks > 1 ? 's' : ''}</span>` : '') + (ev.images ? `<span class="pickchip">${ev.images} image${ev.images > 1 ? 's' : ''}</span>` : '') + (ev.marks || ev.images ? '<br>' : '') + esc(ev.text); el.appendChild(d); v.aiEl = v.thinkEl = v.group = null; v.busy = true; }
+    const group = () => { if (!v.group) { v.group = document.createElement('details'); v.group.className = 'steps'; v.group.innerHTML = '<summary></summary><div class="in"></div>'; v.group._n = 0; el.appendChild(v.group); } return v.group; };
+    const count = (g) => { g._n++; g.querySelector('summary').textContent = g._n + (g._n > 1 ? ' steps' : ' step'); };
+    if (ev.type === 'think') { if (!v.thinkEl) { const g = group(); v.thinkEl = document.createElement('details'); v.thinkEl.innerHTML = '<summary>Thinking</summary><pre></pre>'; g.querySelector('.in').appendChild(v.thinkEl); count(g); v.aiEl = null; } v.thinkEl.querySelector('pre').textContent += ev.t; }
+    if (ev.type === 'text') { if (!v.aiEl) { v.aiEl = document.createElement('div'); v.aiEl.className = 'ai'; v.aiEl._raw = ''; el.appendChild(v.aiEl); v.thinkEl = null; v.group = null; } v.aiEl._raw += ev.t; v.aiEl.innerHTML = md(v.aiEl._raw); }
     if (ev.type === 'tool') { const [a, b] = toolLabel(ev.name, ev.input || {}); const d = document.createElement('details'); d.className = 'tool run';
-      d.innerHTML = `<summary><b>${esc(a)}</b> ${esc(String(b).slice(0, 70))}</summary><pre>${diff(ev.input || {})}</pre>`; el.appendChild(d); v.tools.set(ev.id, d); v.aiEl = v.thinkEl = null; }
+      d.innerHTML = `<summary><b>${esc(a)}</b> ${esc(String(b).slice(0, 70))}</summary><pre>${diff(ev.input || {})}</pre>`; const g = group(); g.querySelector('.in').appendChild(d); count(g); v.tools.set(ev.id, d); v.aiEl = v.thinkEl = null; }
     if (ev.type === 'toolDone') { const d = v.tools.get(ev.id); if (d) d.className = 'tool ' + (ev.error ? 'err' : 'ok'); }
     if (ev.type === 'done') { v.busy = false; const m = document.createElement('div'); m.className = 'meta';
       m.innerHTML = [ev.commit ? `saved as ${ev.commit} · <a href="#" data-undo="${ev.commit}">undo</a>` : ev.error ? 'stopped' : 'no code change', ev.secs != null ? `${ev.secs}s` : '', ev.cost != null ? `$${ev.cost.toFixed(2)}` : ''].filter(Boolean).join(' · ');
-      el.appendChild(m); v.aiEl = v.thinkEl = null; }
-    if (ev.chat === cur) { scroll(); paintBusy(); }
+      el.appendChild(m); v.aiEl = v.thinkEl = v.group = null; }
+    if (ev.chat === cur) { if (stick) scroll(); paintBusy(); }
   }
-  async function loadChat(id) { const r = await fetch(API + '/chat?id=' + id); if (!r.ok) return false; const c = await r.json(); const v = view(id); v.el.innerHTML = ''; v.tools.clear(); v.aiEl = v.thinkEl = null; c.events.forEach(apply); v.busy = c.busy; v.model = c.model; v.effort = c.effort; return true; }
+  async function loadChat(id) { const r = await fetch(API + '/chat?id=' + id); if (!r.ok) return false; const c = await r.json(); const v = view(id); v.el.innerHTML = ''; v.tools.clear(); v.aiEl = v.thinkEl = v.group = null; c.events.forEach(apply); v.busy = c.busy; v.model = c.model; v.effort = c.effort; return true; }
   async function show(id) {
     if (id && !openTabs.includes(id)) openTabs.push(id); cur = id; saveTabs();
     if (id && !view(id).loaded) { view(id).loaded = await loadChat(id); }
