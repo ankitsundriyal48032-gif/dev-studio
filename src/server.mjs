@@ -19,9 +19,9 @@ export function inject(html, token = '', withSandbox = true) {
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, BODY + '</body>') : html + BODY;
 }
 
-export function startServer({ sandboxOn = true,  repo, app, port = 4820, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
+export function startServer({ chatsDir, sandboxOn = true,  repo, app, port = 4820, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
   const DIR = path.join(repo, '.dev-studio');
-  const CHATS = path.join(DIR, 'chats');
+  const CHATS = chatsDir || path.join(DIR, 'chats'); // the app keeps all chats in one place, whatever folder is chosen
   const LOG = path.join(DIR, 'LOG.md');
   const RULES_FILE = path.join(DIR, 'rules.md');
   fs.mkdirSync(CHATS, { recursive: true });

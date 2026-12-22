@@ -14,10 +14,13 @@ export function claudeParse(j, emit) {
   if (j.type === 'system' && j.subtype === 'init') emit('meta', { info: { model: j.model, version: j.claude_code_version, permissionMode: j.permissionMode, tools: j.tools?.length ?? 0, mcp: (j.mcp_servers || []).map((m) => `${m.name} (${m.status})`) } });
   if (j.type === 'assistant' && j.message?.usage) { const u = j.message.usage; emit('meta', { ctx: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0) }); }
   if (j.type === 'result' && j.modelUsage) emit('meta', { window: Object.values(j.modelUsage)[0]?.contextWindow ?? null, cost: j.total_cost_usd ?? null });
-  const ev = j.type === 'stream_event' ? j.event : null;
+  const ev = j.type === 'stream_event' && !j.parent_tool_use_id ? j.event : null; // only the main chat streams; a subagent's words come whole
+  const parent = j.parent_tool_use_id || undefined;
   if (ev?.type === 'content_block_delta' && ev.delta?.type === 'text_delta') emit('text', { t: ev.delta.text });
   if (ev?.type === 'content_block_delta' && ev.delta?.type === 'thinking_delta') emit('think', { t: ev.delta.thinking });
-  if (j.type === 'assistant') for (const b of j.message?.content || []) if (b.type === 'tool_use') emit('tool', { id: b.id, name: b.name, input: b.input });
+  if (j.type === 'assistant') for (const b of j.message?.content || []) {
+    if (b.type === 'tool_use') emit('tool', { id: b.id, name: b.name, input: b.input, parent });
+    if (b.type === 'text' && parent && b.text) emit('subText', { parent, t: b.text }); }
   if (j.type === 'user') for (const b of j.message?.content || []) if (b.type === 'tool_result') emit('toolDone', { id: b.tool_use_id, error: !!b.is_error });
   if (j.type === 'result') emit('result', { text: j.result, secs: j.duration_ms ? Math.round(j.duration_ms / 1000) : null, cost: j.total_cost_usd ?? null, error: !!j.is_error });
 }
@@ -59,7 +62,7 @@ export function session({ provider, cmd, cwd, model, effort, sessionId, rules, r
   if (provider === 'claude') {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--permission-mode', 'acceptEdits', '--append-system-prompt-file', rulesFile,
-      '--allowedTools', 'Read', 'Edit', 'Write', 'MultiEdit', 'Glob', 'Grep', 'Bash(npx tsc*)', 'Bash(npx vitest*)', 'Bash(npm test*)', 'Bash(git diff*)', 'Bash(git status*)', 'Bash(git log*)', 'Bash(node *)'];
+      '--allowedTools', 'Read', 'Edit', 'Write', 'MultiEdit', 'Glob', 'Grep', 'Agent', 'Task', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'Bash(npx tsc*)', 'Bash(npx vitest*)', 'Bash(npm test*)', 'Bash(git diff*)', 'Bash(git status*)', 'Bash(git log*)', 'Bash(node *)'];
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
     if (sessionId) args.push('--resume', sessionId);

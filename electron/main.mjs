@@ -34,7 +34,7 @@ async function startServer() {
   server?.kill();
   server = utilityProcess.fork(path.join(HERE, 'server-proc.mjs'), [], { serviceName: 'dev-studio server', stdio: 'inherit' });
   const ready = new Promise((ok, no) => server.once('message', (msg) => (msg.ready ? ok(msg) : no(new Error(msg.error)))));
-  server.postMessage({ repo: WORK, app: null, port: PORT, provider: provider || 'cmd', cmd: provider ? '' : 'echo No AI found: install Claude Code from https://claude.com/claude-code then restart dev-studio',
+  server.postMessage({ chatsDir: path.join(app.getPath('userData'), 'chats'), repo: WORK, app: null, port: PORT, provider: provider || 'cmd', cmd: provider ? '' : 'echo No AI found: install Claude Code from https://claude.com/claude-code then restart dev-studio',
     sandbox: {}, sandboxOn: false, base: git('rev-parse', 'HEAD') || 'HEAD', cdp: CDP });
   token = (await ready).token;
 }
@@ -85,7 +85,7 @@ function createWindow() {
   w.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
     if (i.alt && i.key === 'ArrowLeft') w.navigationHistory.goBack(); else if (i.alt && i.key === 'ArrowRight') w.navigationHistory.goForward();
-    else if (i.key === 'F5') w.reload(); else if (i.control && i.key.toLowerCase() === 'l') bar.webContents.focus();
+    else if (i.key === 'F5') w.reload(); else if (i.key === 'F12') w.toggleDevTools(); else if (i.control && i.key.toLowerCase() === 'l') bar.webContents.focus();
   });
   win.on('closed', () => app.quit());
 }
@@ -121,7 +121,19 @@ ipcMain.on('bar', (_e, cmd, arg) => {
   const w = view.webContents;
   if (cmd === 'back') w.navigationHistory.goBack(); else if (cmd === 'forward') w.navigationHistory.goForward();
   else if (cmd === 'reload') w.reload(); else if (cmd === 'home') w.loadURL(HOME_URL);
-  else if (cmd === 'go') w.loadURL(toUrl(arg)); else if (cmd === 'folder') chooseFolder(); else if (cmd === 'toggle') w.send('studio-toggle');
+  else if (cmd === 'go') w.loadURL(toUrl(arg)); else if (cmd === 'folder') chooseFolder(); else if (cmd === 'menu') {
+    // browser menu; "clear cache" never touches cookies, logins or saved site data, and chats live in the work folder
+    const z = (d) => w.setZoomLevel(d === 0 ? 0 : w.getZoomLevel() + d);
+    Menu.buildFromTemplate([
+      { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', click: () => z(0.5) }, { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => z(-0.5) }, { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: () => z(0) },
+      { type: 'separator' },
+      { label: 'Developer tools', accelerator: 'F12', click: () => w.toggleDevTools() },
+      { type: 'separator' },
+      { label: 'Clear cache (keeps logins and chats)', click: async () => { await w.session.clearCache(); dialog.showMessageBox(win, { message: 'Cache cleared. Logins, cookies and chats are kept.' }); } },
+      { label: 'Change the folder the AI works in…', click: () => chooseFolder() },
+      { label: 'Open the chats and log folder', click: () => import('electron').then(({ shell }) => shell.openPath(path.join(WORK, '.dev-studio'))) },
+    ]).popup({ window: win, x: win.getContentBounds().width - 120, y: 44 });
+  } else if (cmd === 'toggle') w.send('studio-toggle');
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
