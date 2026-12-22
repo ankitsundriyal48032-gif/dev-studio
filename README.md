@@ -5,6 +5,7 @@ Open your local web app with an AI coding box floating on top. Mark something on
 ![dev-studio](docs/screenshot.png)
 
 - **Mark the page:** click an element, drag a box, or draw with a pen. The AI gets the components and text under each mark.
+- **Ctrl+Shift+H** hides the whole box and brings it back (remembered).
 - **Resize and move the box** from any edge or corner; it remembers.
 - **`--browser`:** opens a Chrome with its own saved profile (logins kept) that the AI can also see and drive, so it can check its own change.
 - **Paste screenshots** and **dictate** (mic button, browser speech).

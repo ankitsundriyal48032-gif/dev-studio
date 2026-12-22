@@ -56,6 +56,7 @@
   for (const t of ['keydown', 'keypress', 'keyup']) window.addEventListener(t, (e) => {
     if (!e.composedPath().some((n) => n.id === 'live-edit-root')) return;
     e.stopImmediatePropagation();
+    if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); window.dispatchEvent(new CustomEvent('studio-toggle')); return; }
     if (t === 'keydown' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); window.dispatchEvent(new CustomEvent('studio-enter')); }
   }, true);
   window.__studioSandbox = { on, count: () => store().length, reset: () => { sessionStorage.removeItem('studioSandboxEdits'); location.reload(); }, set: (v) => { localStorage.setItem(KEY, v ? 'on' : 'off'); location.reload(); } };

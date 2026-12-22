@@ -82,6 +82,10 @@
   $('.head').onmousedown = (e) => { if (e.target.closest('button')) return; const r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
     const mv = (ev) => { panel.style.left = ev.clientX - dx + 'px'; panel.style.top = ev.clientY - dy + 'px'; panel.style.right = 'auto'; panel.style.bottom = 'auto'; };
     document.addEventListener('mousemove', mv); document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', mv); keepBox(); }, { once: true }); };
+  // Ctrl+Shift+H hides the whole box (button, panel, banner) and brings it back; remembered
+  const hideAll = (v) => { host.style.display = v ? 'none' : ''; localStorage.studioHidden = v ? '1' : ''; };
+  hideAll(!!localStorage.studioHidden); addEventListener('studio-toggle', () => hideAll(true));
+  addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && (e.key === 'H' || e.key === 'h')) { e.preventDefault(); hideAll(host.style.display !== 'none'); } }, true);
   // resize from any edge or corner; size and place are remembered
   const keepBox = () => { const r = panel.getBoundingClientRect(); localStorage.studioBox = JSON.stringify([r.left, r.top, r.width, r.height]); };
   const fit = ([x, y, w, h]) => { w = Math.min(Math.max(w, 320), innerWidth - 16); h = Math.min(Math.max(h, 260), innerHeight - 16);
