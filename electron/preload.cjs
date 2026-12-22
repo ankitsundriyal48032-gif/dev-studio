@@ -14,6 +14,7 @@ if (/^https?:$/.test(location.protocol) && location.host !== `localhost:${port}`
   ipcRenderer.on('studio-toggle', () => window.dispatchEvent(new CustomEvent('studio-toggle')));
   window.__studioSrc = `http://localhost:${port}/__studio/widget.js`;
   const code = fs.readFileSync(path.join(__dirname, '..', 'public', 'widget.js'), 'utf8');
-  const go = () => new Function(code)(); // eslint-disable-line no-new-func -- our own file, in the isolated world
+  // a page that already carries its own dev-studio box (e.g. a dev server that adds one) keeps just that one
+  const go = () => setTimeout(() => { if (!document.getElementById('live-edit-root')) new Function(code)(); }, 800); // eslint-disable-line no-new-func -- our own file, in the isolated world
   document.readyState === 'loading' ? window.addEventListener('DOMContentLoaded', go) : go();
 }

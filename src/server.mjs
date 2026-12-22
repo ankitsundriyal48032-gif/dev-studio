@@ -43,7 +43,7 @@ Other dev-studio chats may be editing other parts at the same time: touch only w
 A message may list numbered marks the user made on the page (element = clicked, box = dragged rectangle, pen = drawn) with the components and text under each, and may carry pasted images. Find the code with search tools in this repo and change it.
 Follow this repo's own rules (CLAUDE.md, AGENTS.md, GEMINI.md or similar) if present.
 Make the change, then say in one short line what changed and in which file.
-${cdp ? `The user's page is open in a Chrome you can see and drive over the DevTools protocol at http://127.0.0.1:${cdp} (e.g. Playwright chromium.connectOverCDP, use the existing tab, do not close it). Look at it to check your change.\n` : ''}Never write to a live database, never run migrations, never git commit or push (dev-studio commits each finished request for you). Small focused edits only.`;
+${cdp ? `The user is watching a browser you can use. To open, click, type, read or screenshot pages in it, run: node "${path.join(path.dirname(fileURLToPath(import.meta.url)), 'browse.mjs').replace(/\\/g, '/')}" goto|click|type|eval|shot|tabs ... (goto takes a full URL such as http://localhost:5180/ or a path on the current site; shot prints a PNG path, read it to see the page). Use it whenever the user asks to open or check something, and after a UI change. Never click Save, Delete, Send or Pay unless asked.\n` : ''}Never write to a live database, never run migrations, never git commit or push (dev-studio commits each finished request for you). Small focused edits only.`;
   fs.writeFileSync(RULES_FILE, RULES);
 
   /* chat = { id, title, model, effort, sessionId, created, events[], sess, busy, turn } — events are replayed to reopen a chat */

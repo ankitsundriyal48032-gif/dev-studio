@@ -1,6 +1,6 @@
 // dev-studio as one desktop app: its own browser (with the AI box on every page) and the dev-studio server, in one package.
 // Cookies, logins and chats are kept: the browser uses a saved profile ("persist:" session) and chats live in the work folder.
-import { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, shell, Menu } from 'electron';
+import { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, Menu, dialog } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +10,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const PORT = 4820, CDP = 9370;
-const WORK = process.env.DEV_STUDIO_WORK || path.join(os.homedir(), 'dev-studio-projects');
+const DEFAULT_WORK = path.join(os.homedir(), 'dev-studio-projects');
+const CONFIG = () => path.join(app.getPath('userData'), 'config.json');
+const readCfg = () => { try { return JSON.parse(fs.readFileSync(CONFIG(), 'utf8')); } catch { return {}; } };
+let WORK = process.env.DEV_STUDIO_WORK || DEFAULT_WORK;
 const BASE = `http://localhost:${PORT}/__studio`, HOME_URL = `http://localhost:${PORT}/`;
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -25,7 +28,7 @@ let server, token, win, bar, view;
 
 async function startServer() {
   fs.mkdirSync(WORK, { recursive: true });
-  if (has('git') && !fs.existsSync(path.join(WORK, '.git'))) { git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'dev-studio start'); }
+  if (WORK === DEFAULT_WORK && has('git') && !fs.existsSync(path.join(WORK, '.git'))) { git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'dev-studio start'); }
   const provider = ['claude', 'gemini', 'codex'].find(has) || null;
   const { startServer: start } = await import(pathToFileURL(path.join(ROOT, 'src', 'server.mjs')).href + `?v=${Date.now()}`);
   server = await start({ repo: WORK, app: null, port: PORT, provider: provider || 'cmd', cmd: provider ? '' : 'echo No AI found: install Claude Code from https://claude.com/claude-code then restart dev-studio',
@@ -34,10 +37,28 @@ async function startServer() {
   token = server.token;
 }
 
+// pick the code folder the AI works in; a folder on main/master moves to a studio branch first (asked), so main is never edited
+async function chooseFolder() {
+  const pick = await dialog.showOpenDialog(win, { title: 'Folder the AI should work in', properties: ['openDirectory'], defaultPath: WORK });
+  if (pick.canceled || !pick.filePaths[0]) return;
+  const dir = pick.filePaths[0];
+  const g = (...a) => { try { return execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
+  const br = g('branch', '--show-current');
+  if (br === 'main' || br === 'master') {
+    const nb = `studio/${new Date().toISOString().slice(0, 10)}`;
+    const { response } = await dialog.showMessageBox(win, { type: 'question', buttons: [`Switch to ${nb}`, 'Cancel'], defaultId: 0, cancelId: 1, title: 'dev-studio',
+      message: `This folder is on ${br}.`, detail: `dev-studio never edits ${br}. It will switch this folder to a new branch, ${nb}, and save each change there. Your unsaved files come along unchanged.\n\nOther programs using this folder will also see the new branch.` });
+    if (response !== 0) return;
+    if (g('switch', '-c', nb) === null && g('switch', nb) === null) return dialog.showErrorBox('dev-studio', `Could not switch to ${nb}.`);
+  }
+  WORK = dir; fs.writeFileSync(CONFIG(), JSON.stringify({ ...readCfg(), work: dir }));
+  server.close(); server.closeAllConnections?.(); await startServer(); navState(); view.webContents.reload();
+}
+
 function layout() { const { width, height } = win.getContentBounds(); bar.setBounds({ x: 0, y: 0, width, height: 44 }); view.setBounds({ x: 0, y: 44, width, height: height - 44 }); }
 function navState() {
   const w = view.webContents, url = w.getURL();
-  bar.webContents.send('nav', { url, home: url.startsWith(HOME_URL), back: w.navigationHistory.canGoBack(), forward: w.navigationHistory.canGoForward() });
+  bar.webContents.send('nav', { folder: path.basename(WORK), folderPath: WORK, url, home: url.startsWith(HOME_URL), back: w.navigationHistory.canGoBack(), forward: w.navigationHistory.canGoForward() });
   win.setTitle(`${w.getTitle() || 'dev-studio'} - dev-studio`);
 }
 const toUrl = (v) => !v ? HOME_URL : /^https?:\/\//.test(v) ? v : /^(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/|$)/.test(v) ? `http${v.startsWith('localhost') ? '' : 's'}://${v}` : `https://www.google.com/search?q=${encodeURIComponent(v)}`;
@@ -96,12 +117,13 @@ ipcMain.on('bar', (_e, cmd, arg) => {
   const w = view.webContents;
   if (cmd === 'back') w.navigationHistory.goBack(); else if (cmd === 'forward') w.navigationHistory.goForward();
   else if (cmd === 'reload') w.reload(); else if (cmd === 'home') w.loadURL(HOME_URL);
-  else if (cmd === 'go') w.loadURL(toUrl(arg)); else if (cmd === 'toggle') w.send('studio-toggle');
+  else if (cmd === 'go') w.loadURL(toUrl(arg)); else if (cmd === 'folder') chooseFolder(); else if (cmd === 'toggle') w.send('studio-toggle');
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  const saved = readCfg().work; if (!process.env.DEV_STUDIO_WORK && saved && fs.existsSync(saved)) WORK = saved;
   try { await startServer(); } catch (e) {
     const { dialog } = await import('electron');
     dialog.showErrorBox('dev-studio', `Could not start: ${e.message}\nIs another dev-studio already running on port ${PORT}?`); app.quit(); return;
