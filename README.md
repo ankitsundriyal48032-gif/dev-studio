@@ -15,20 +15,23 @@ Open your local web app with an AI coding box floating on top. Mark something on
 - **Any AI:** Claude Code (default), Gemini CLI, Codex, or any command-line tool.
 - **No change to your app.** dev-studio sits in front of your dev server and adds the box to each page.
 
-## Run
+## Install (one click)
 
-Needs Node 18+, git and Chrome. Install the AI CLI you want (`claude`, `gemini` or `codex`) and sign in to it once.
+Needs [Node.js](https://nodejs.org). Then:
 
-```bash
-# in the folder the AI should work in
-npx github:ankitsundriyal48032-gif/dev-studio
-```
+- **Windows:** download [install.cmd](https://raw.githubusercontent.com/ankitsundriyal48032-gif/dev-studio/main/install.cmd) and double-click it.
+- **Mac / Linux:** `curl -fsSL https://raw.githubusercontent.com/ankitsundriyal48032-gif/dev-studio/main/install.sh | sh`
 
-This opens the **AI browser**: Chrome with its own saved profile (logins kept), on a search page. The AI can also see and drive this browser.
+It sets up dev-studio, downloads its own browser once (Google's Chrome for Testing, about 150 MB) and puts a **dev-studio** icon on your desktop.
 
-**First time only:** in that browser open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and pick the `extension` folder (the command prints its path). Pin the dev-studio icon next to the three dots.
+## Run (one click)
 
-Then on any page: click the icon (or Alt+Shift+S) to show the floating box on that tab. It stays on that tab as you browse; click again to hide. Ctrl+Shift+H also hides it.
+Double-click **dev-studio** on your desktop. The AI browser opens with the AI box already on every page. Browse anywhere and ask.
+The toolbar icon (or Alt+Shift+S) hides or shows the box on a tab; Ctrl+Shift+H hides it too.
+
+Uses Claude Code if installed (sign in to it once), else Gemini CLI or Codex.
+
+## From a terminal
 
 A local app of your own, with the sandbox (saves held back) and every change committed:
 
@@ -59,7 +62,7 @@ On a VM: add `--host 0.0.0.0 --no-browser` and reach it through an SSH tunnel (`
 | `--cmd "<cmd>"` | with `cmd`: prompt arrives on stdin, or put `{prompt}` |
 | `--port` | default 4820 |
 | `--no-browser` | do not open the AI browser |
-| `--cdp <n>` | AI browser control port (default 9360) |
+| `--cdp <n>` | AI browser control port (default 9370) |
 | `--sandbox` | hold back saves on every site |
 | `--host` | default 127.0.0.1 |
 | `--no-branch` | stay on the current branch |

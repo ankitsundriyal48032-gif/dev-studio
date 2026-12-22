@@ -20,7 +20,7 @@ const HELP = `dev-studio [options]
   --port <n>         dev-studio address port (default 4820)
   --host <ip>        listen address (default 127.0.0.1; use 0.0.0.0 on a VM, then tunnel or firewall it)
   --no-browser       do not open the AI browser (just serve the box at the address)
-  --cdp <n>          AI browser control port (default 9360)
+  --cdp <n>          AI browser control port (default 9370)
   --sandbox          hold back saves on every site (default: only for --app/--run)
   --no-branch        stay on the current branch (default: leave main/master for a studio/<date> branch)
 
@@ -28,6 +28,34 @@ Settings can also live in dev-studio.json in the repo (same names, plus "sandbox
 Missing answers are asked for when run in a terminal.`;
 
 const argv = process.argv.slice(2);
+if (argv[0] === 'install') { await install(); process.exit(0); }
+
+// One-time setup: a fixed copy of dev-studio, Google's Chrome for Testing (it loads the box by itself), and a desktop icon to run it.
+async function install() {
+  const os = await import('node:os');
+  const { execSync } = await import('node:child_process');
+  const HOME = path.join(os.homedir(), '.dev-studio'), APP = path.join(HOME, 'app'), WORK = path.join(os.homedir(), 'dev-studio-projects');
+  const SRC = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+  console.log('1/3 Copying dev-studio to ' + APP);
+  if (path.resolve(SRC) !== path.resolve(APP)) { fs.rmSync(APP, { recursive: true, force: true }); for (const d of ['bin', 'src', 'public', 'extension', 'package.json']) fs.cpSync(path.join(SRC, d), path.join(APP, d), { recursive: true }); }
+  fs.mkdirSync(WORK, { recursive: true });
+  try { if (!fs.existsSync(path.join(WORK, '.git'))) execSync('git init -q', { cwd: WORK }); } catch {} // so every AI change can be undone
+  console.log('2/3 Downloading the AI browser (Chrome for Testing, about 150 MB, once)');
+  execSync(`npx -y @puppeteer/browsers install chrome@stable --path "${path.join(HOME, 'browser')}"`, { stdio: 'inherit' });
+  console.log('3/3 Adding the dev-studio icon to your desktop');
+  const run = `node "${path.join(APP, 'bin', 'dev-studio.mjs')}"`;
+  let desktop = path.join(os.homedir(), 'Desktop');
+  if (process.platform === 'win32') {
+    try { desktop = execSync('powershell -NoProfile -Command "[Environment]::GetFolderPath(\'Desktop\')"', { encoding: 'utf8' }).trim() || desktop; } catch {}
+    fs.writeFileSync(path.join(desktop, 'dev-studio.cmd'), `@echo off\r\ntitle dev-studio (close this window to stop)\r\ncd /d "${WORK}"\r\n${run}\r\npause\r\n`);
+  } else if (process.platform === 'darwin') {
+    const f = path.join(desktop, 'dev-studio.command'); fs.writeFileSync(f, `#!/bin/sh\ncd "${WORK}"\n${run}\n`); fs.chmodSync(f, 0o755);
+  } else {
+    const f = path.join(desktop, 'dev-studio.desktop'); fs.mkdirSync(desktop, { recursive: true });
+    fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=dev-studio\nTerminal=true\nPath=${WORK}\nExec=${run}\n`); fs.chmodSync(f, 0o755);
+  }
+  console.log(`\nDone. Double-click "dev-studio" on your desktop to start.\nThe AI works in ${WORK} (to use another folder, run dev-studio from inside it).`);
+}
 if (argv.includes('-h') || argv.includes('--help')) { console.log(HELP); process.exit(0); }
 const opt = {};
 for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === '--no-branch') opt.noBranch = true; else if (a === '--no-browser') opt.browser = false; else if (a === '--sandbox') opt.sandbox = true; else if (a.startsWith('--')) opt[a.slice(2)] = argv[++i]; }
@@ -83,7 +111,7 @@ if (opt.run) {
 
 const port = Number(opt.port || 4820);
 opt.browser ??= cfg.browser ?? true;
-const cdp = opt.browser ? Number(opt.cdp || cfg.cdp || 9360) : null;
+const cdp = opt.browser ? Number(opt.cdp || cfg.cdp || 9370) : null;
 const settings = { repo, app: opt.app, port, host: opt.host || '127.0.0.1', provider: opt.provider, cmd: opt.cmd, sandbox: cfg.sandbox || {}, sandboxOn: !!(opt.app || opt.sandbox), base, cdp };
 // Restart reloads the server code in place: the app and the AI browser keep running
 let server;

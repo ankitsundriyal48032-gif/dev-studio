@@ -13,7 +13,7 @@ async function show(tabId, on) {
   await chrome.scripting.executeScript({ target, func: (on) => window.dispatchEvent(new CustomEvent('studio-show', { detail: on })), args: [on] });
 }
 
-const isOn = async (tabId) => (await chrome.storage.session.get(String(tabId)))[tabId] === true;
+const isOn = async (tabId) => (await chrome.storage.session.get(String(tabId)))[tabId] !== false; // on by default; the icon turns it off for a tab
 const setOn = (tabId, v) => chrome.storage.session.set({ [tabId]: v });
 const badge = (tabId, on) => chrome.action.setBadgeText({ tabId, text: on ? 'on' : '' });
 
