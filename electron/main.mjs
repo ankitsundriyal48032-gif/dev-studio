@@ -19,8 +19,6 @@ const BASE = `http://localhost:${PORT}/__studio`, HOME_URL = `http://localhost:$
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setName('dev-studio');
 if (process.platform === 'win32') app.setAppUserModelId('dev-studio');
-app.commandLine.appendSwitch('remote-debugging-port', String(CDP)); // the AI can look at and drive this browser
-app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
 
 const has = (exe) => { try { execFileSync(process.platform === 'win32' ? 'where' : 'which', [exe], { stdio: 'ignore' }); return true; } catch { return false; } };
 const git = (...a) => { try { return execFileSync('git', a, { cwd: WORK, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
@@ -33,6 +31,7 @@ async function startServer() {
   const provider = ['claude', 'gemini', 'codex'].find(has) || null;
   server?.kill();
   server = utilityProcess.fork(path.join(HERE, 'server-proc.mjs'), [], { serviceName: 'dev-studio server', stdio: 'inherit' });
+  server.on('message', (msg) => { if (msg.pickFolder) chooseFolder(); });
   const ready = new Promise((ok, no) => server.once('message', (msg) => (msg.ready ? ok(msg) : no(new Error(msg.error)))));
   server.postMessage({ chatsDir: path.join(app.getPath('userData'), 'chats'), repo: WORK, app: null, port: PORT, provider: provider || 'cmd', cmd: provider ? '' : 'echo No AI found: install Claude Code from https://claude.com/claude-code then restart dev-studio',
     sandbox: {}, sandboxOn: false, base: git('rev-parse', 'HEAD') || 'HEAD', cdp: CDP });
@@ -41,20 +40,23 @@ async function startServer() {
 
 // pick the code folder the AI works in; a folder on main/master moves to a studio branch first (asked), so main is never edited
 async function chooseFolder() {
-  const pick = await dialog.showOpenDialog(win, { title: 'Folder the AI should work in', properties: ['openDirectory'], defaultPath: WORK });
+  const top = new BrowserWindow({ show: false, alwaysOnTop: true }); // keeps the dialogs in front of Chrome
+  try {
+  const pick = await dialog.showOpenDialog(top, { title: 'Folder the AI should work in', properties: ['openDirectory'], defaultPath: WORK });
   if (pick.canceled || !pick.filePaths[0]) return;
   const dir = pick.filePaths[0];
   const g = (...a) => { try { return execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
   const br = g('branch', '--show-current');
   if (br === 'main' || br === 'master') {
     const nb = `studio/${new Date().toISOString().slice(0, 10)}`;
-    const { response } = await dialog.showMessageBox(win, { type: 'question', buttons: [`Switch to ${nb}`, 'Cancel'], defaultId: 0, cancelId: 1, title: 'dev-studio',
+    const { response } = await dialog.showMessageBox(top, { type: 'question', buttons: [`Switch to ${nb}`, 'Cancel'], defaultId: 0, cancelId: 1, title: 'dev-studio',
       message: `This folder is on ${br}.`, detail: `dev-studio never edits ${br}. It will switch this folder to a new branch, ${nb}, and save each change there. Your unsaved files come along unchanged.\n\nOther programs using this folder will also see the new branch.` });
     if (response !== 0) return;
     if (g('switch', '-c', nb) === null && g('switch', nb) === null) return dialog.showErrorBox('dev-studio', `Could not switch to ${nb}.`);
   }
   WORK = dir; fs.writeFileSync(CONFIG(), JSON.stringify({ ...readCfg(), work: dir }));
-  await startServer(); navState(); view.webContents.reload(); return dir;
+  await startServer(); return dir;
+  } finally { top.destroy(); }
 }
 
 function layout() { const { width, height } = win.getContentBounds(); bar.setBounds({ x: 0, y: 0, width, height: 44 }); view.setBounds({ x: 0, y: 44, width, height: height - 44 }); }
@@ -139,6 +141,25 @@ ipcMain.on('bar', (_e, cmd, arg) => {
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+// Real Chrome (all its settings, extensions, passwords), with the dev-studio box loaded through our extension.
+// Chrome 137+ ignores --load-extension, so the extension is loaded over Chrome's control pipe; Chrome lives as long as that pipe.
+const PROFILE = process.env.DEV_STUDIO_PROFILE || path.join(os.homedir(), 'dev', 'ai-browser-profile'); // the AI browser profile: logins and cookies are kept
+const CHROMES = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', path.join(os.homedir(), 'AppData/Local/Google/Chrome/Application/chrome.exe')];
+const EXT = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension');
+async function openChrome() {
+  const exe = CHROMES.find((p) => fs.existsSync(p));
+  if (!exe) { dialog.showErrorBox('dev-studio', 'Google Chrome is not installed. Install Chrome, then open dev-studio again.'); return app.quit(); }
+  const { spawn } = await import('node:child_process');
+  const ch = spawn(exe, [`--user-data-dir=${PROFILE}`, '--remote-debugging-pipe', `--remote-debugging-port=${CDP}`, '--remote-debugging-address=127.0.0.1',
+    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check', ...(process.env.DEV_STUDIO_HEADLESS ? ['--headless=new'] : []), HOME_URL], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  const toChrome = ch.stdio[3], fromChrome = ch.stdio[4]; let buf = '';
+  const loaded = new Promise((ok) => { fromChrome.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\0')) > -1) { const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (msg.id === 1) ok(msg); } }); setTimeout(() => ok(null), 15000); });
+  toChrome.write(JSON.stringify({ id: 1, method: 'Extensions.loadUnpacked', params: { path: EXT } }) + '\0');
+  ch.on('exit', () => app.quit()); // Chrome closed: dev-studio closes too
+  const r = await loaded;
+  if (!r?.result) dialog.showErrorBox('dev-studio', 'Chrome opened, but the AI box could not be added.\nIf the AI browser was already open (for example from the old shortcut), close it and open dev-studio again.');
+}
+
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   const saved = readCfg().work; if (!process.env.DEV_STUDIO_WORK && saved && fs.existsSync(saved)) WORK = saved;
@@ -147,8 +168,8 @@ app.whenReady().then(async () => {
     dialog.showErrorBox('dev-studio', `Could not start: ${e.message}\nIs another dev-studio already running on port ${PORT}?`); app.quit(); return;
   }
   session.fromPartition('persist:dev-studio').webRequest.onBeforeRequest({ urls: ['http://localhost:4810/widget.js*'] }, (_d, cb) => cb({ cancel: true }));
-  createWindow();
+  await openChrome();
 });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {}); // no windows of our own: the app runs until Chrome closes
 app.on('will-quit', () => server?.kill());
 app.on('web-contents-created', (_e, c) => c.on('will-attach-webview', (ev) => ev.preventDefault()));

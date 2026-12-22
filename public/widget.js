@@ -154,7 +154,8 @@
   // full-screen chat: fills the window; pressing again puts the box back exactly where and how big it was
   const full = () => { panel.classList.toggle('full'); root.querySelector('[data-a=full]').textContent = panel.classList.contains('full') ? '⤡' : '⤢'; if (!panel.classList.contains('open')) open(true); };
   root.querySelector('[data-a=full]').onclick = full;
-  addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopImmediatePropagation(); full(); } }, true);
+  addEventListener('studio-full', full); // a page guard that keeps keys from the page (e.g. the CRM's Studio sandbox) hands the shortcut over this way
+  addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f' && !e.composedPath().includes(host)) { e.preventDefault(); e.stopImmediatePropagation(); full(); } }, true);
   root.querySelector('[data-a=popout]').onclick = () => dock(!docked());
   root.querySelector('[data-a=refresh]').onclick = () => location.reload();
   const restartB = root.querySelector('[data-a=restart]');
@@ -301,7 +302,7 @@
     const { chat: c, server: s } = await r.json(); const k = (n) => (n == null ? 'not known yet' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n));
     const row = (a, b) => `<div class="item"><span class="t">${esc(a)}</span><span class="w">${esc(String(b))}</span></div>`;
     const pct = c?.ctx && c?.window ? ` (${Math.round((c.ctx / c.window) * 100)}%)` : '';
-    const pick = bridge?.pickFolder ? ' <a href="#" data-pickfolder>Change</a>' : '';
+    const pick = bridge?.pickFolder || s.canPick ? ' <a href="#" data-pickfolder>Change</a>' : '';
     openSheet('settings', `<h4>Folder the AI works in</h4><div class="item"><span class="t" title="${esc(s.repo || '')}">${esc(s.repo || '-')}</span><span class="w">${esc(s.branch || '')}${pick}</span></div>` + '<h4>This chat</h4>' + (c ? [
       row('Provider', s.provider), row('Model', c.info?.model || c.model), row('Effort', c.effort),
       row('Context used', `${k(c.ctx)} of ${k(c.window)} tokens${pct}`), row('Cost so far (this run)', c.cost != null ? '$' + c.cost.toFixed(2) : 'not known yet'),
@@ -310,7 +311,7 @@
     ].join('') + '<p class="w" style="font-size:11.5px;color:#9A968C">Model and effort are changed at the bottom of the chat. Context and version fill in after the first reply since the server started.</p>' : '<div class="empty">Open or start a chat.</div>')
       + '<h4>dev-studio server</h4>' + [row('Code', s.stale ? 'OLD: changed since start, press Restart' : 'current'), row('Started', new Date(s.started).toLocaleString()),
         row('Node', s.node), row('Process', s.pid)].join(''));
-    sheet.querySelector('[data-pickfolder]')?.addEventListener('click', async (e) => { e.preventDefault(); await bridge.pickFolder(); });
+    sheet.querySelector('[data-pickfolder]')?.addEventListener('click', async (e) => { e.preventDefault(); bridge?.pickFolder ? await bridge.pickFolder() : await sf(API + '/pickfolder', { method: 'POST' }); });
   };
   root.addEventListener('click', async (e) => { const h = e.target.dataset?.undo; if (!h) return; e.preventDefault(); if (!confirm(`Undo edit ${h}? A new commit reverses it and the page reloads.`)) return;
     const r = await (await post('/undo', { commit: h })).json(); if (/conflict|error/i.test(r.out)) alert('Could not undo cleanly:\n' + r.out.slice(0, 400)); });
@@ -364,6 +365,7 @@
   if (!window.__studioSandbox) for (const t of ['keydown', 'keypress', 'keyup']) {
     const stop = (e) => { if (!e.composedPath().includes(host)) return; e.stopImmediatePropagation();
       if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); hideAll(true); return; }
+      if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); full(); return; } // cursor in the box: handled here, the page-level shortcut skips it
       if (t === 'keydown' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.composedPath()[0] === ta) { e.preventDefault(); send(); } };
     addEventListener(t, stop, true); host.addEventListener(t, (e) => e.stopPropagation());
   }

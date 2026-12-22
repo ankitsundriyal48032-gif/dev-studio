@@ -19,7 +19,7 @@ export function inject(html, token = '', withSandbox = true) {
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, BODY + '</body>') : html + BODY;
 }
 
-export function startServer({ chatsDir, sandboxOn = true,  repo, app, port = 4820, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
+export function startServer({ onPickFolder, chatsDir, sandboxOn = true,  repo, app, port = 4820, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
   const DIR = path.join(repo, '.dev-studio');
   const CHATS = chatsDir || path.join(DIR, 'chats'); // the app keeps all chats in one place, whatever folder is chosen
   const LOG = path.join(DIR, 'LOG.md');
@@ -138,10 +138,11 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
     if (p === '/widget.js' || p === '/sandbox.js') { res.setHeader('content-type', 'text/javascript; charset=utf-8'); res.setHeader('cache-control', 'no-store'); return res.end(fs.readFileSync(path.join(PUB, p.slice(1)))); }
     if (p === '/sandbox.json') return json(sandbox);
     if (p === '/' || p === '') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(`<!doctype html><meta charset="utf-8"><title>dev-studio chat</title><body style="margin:0"><script src="/__studio/widget.js?t=${TOKEN}"></script>`); }
+      if (p === '/pickfolder' && onPickFolder) { onPickFolder(); return res.end('ok'); } // the desktop app shows the folder dialog
     if (p === '/info') { const c = chats.get(u.searchParams.get('id'));
       return json({ provider, models: P.models, efforts: P.efforts || null,
         chat: c && { title: c.title, model: c.model, effort: c.effort, sessionId: c.sessionId, info: c.info ?? null, ctx: c.ctx ?? null, window: c.window ?? null, cost: c.cost ?? null, running: !!c.sess, busy: c.busy },
-        server: { provider, started: STARTED, pid: process.pid, repo, branch: isGit ? git('branch', '--show-current') || '-' : 'not a git folder', head: isGit ? (git('rev-parse', '--verify', '-q', '--short', 'HEAD').replace(/^(Command failed|fatal).*/s, '') || 'no commits yet') : '-', node: process.version, stale: fs.statSync(SELF).mtimeMs > STARTED } }); }
+        server: { provider, started: STARTED, pid: process.pid, canPick: !!onPickFolder, repo, branch: isGit ? git('branch', '--show-current') || '-' : 'not a git folder', head: isGit ? (git('rev-parse', '--verify', '-q', '--short', 'HEAD').replace(/^(Command failed|fatal).*/s, '') || 'no commits yet') : '-', node: process.version, stale: fs.statSync(SELF).mtimeMs > STARTED } }); }
     if (p === '/page' && req.method !== 'POST') return res.end(lastPage);
     if (p === '/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); clients.add(res); res.write(`event: chats\ndata: ${JSON.stringify(list())}\n\n`); req.on('close', () => clients.delete(res)); return; }
     if (p === '/chats') { const q = (u.searchParams.get('q') || '').toLowerCase(); return json(!q ? list() : list().filter((x) => { const c = chats.get(x.id); return c.title.toLowerCase().includes(q) || c.events.some((e) => e.type === 'me' && e.text?.toLowerCase().includes(q)); })); }

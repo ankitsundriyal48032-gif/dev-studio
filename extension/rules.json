@@ -1,0 +1,1 @@
+[{ "id": 1, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "|http://localhost:4810/widget.js", "resourceTypes": ["script"] } }]

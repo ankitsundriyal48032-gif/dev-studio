@@ -10,15 +10,20 @@
   window.__studioToken = TK;
   // inside the extension, calls go through it: Chrome stops websites from talking to programs on this computer
   const relay = window.__studioRelay && typeof chrome !== 'undefined' && chrome.runtime?.id;
-  const sf = (u, o = {}) => !relay ? fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-studio-token': TK } })
+  // inside the dev-studio app, calls go straight to the app (no network, no website rules)
+  const bridge = window.__studioBridge;
+  const sf = (u, o = {}) => bridge ? bridge.api({ url: u, method: o.method || 'GET', body: o.body ?? null }).then((x) => new Response(x.text, { status: x.status, headers: { 'content-type': x.type || 'text/plain' } }))
+    : !relay ? fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-studio-token': TK } })
     : chrome.runtime.sendMessage({ type: 'studio-api', url: u, method: o.method || 'GET', body: o.body ?? null })
       .then((x) => { if (!x) throw new Error('dev-studio is not running'); return new Response(x.text, { status: x.status, headers: { 'content-type': x.type || 'text/plain' } }); });
   // live events: EventSource, or a stream relayed by the extension
-  const events = (u) => { if (!relay) return new EventSource(u); const fns = {}, port = chrome.runtime.connect({ name: 'studio-events' });
+  const events = (u) => { if (bridge) { const fns = {}; bridge.events(u, (ev, data) => (fns[ev] || []).forEach((f) => f({ data }))); return { addEventListener: (t, f) => (fns[t] = fns[t] || []).push(f) }; }
+    if (!relay) return new EventSource(u); const fns = {}, port = chrome.runtime.connect({ name: 'studio-events' });
     port.onMessage.addListener((m) => (fns[m.event] || []).forEach((f) => f({ data: m.data }))); port.postMessage({ url: u });
     return { addEventListener: (t, f) => (fns[t] = fns[t] || []).push(f) }; };
   const SA = location.origin + location.pathname === API + '/'; // the chat in its own window: it keeps running when the app tab reloads
-  const host = document.createElement('div'); host.id = 'live-edit-root'; document.body.appendChild(host);
+  // outside <body>: when docked, the body is shrunk and must not take the box with it
+  const host = document.createElement('div'); host.id = 'live-edit-root'; document.documentElement.appendChild(host);
   if (SA) host.className = window.parent !== window ? 'sa framed' : 'sa';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
@@ -32,7 +37,7 @@
   .panel{position:fixed;right:20px;bottom:20px;z-index:2147483646;width:440px;height:min(680px,calc(100vh - 40px));background:#FAF9F5;color:#1F1E1D;border:1px solid #E5E2DA;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.16);display:none;flex-direction:column;overflow:hidden;font-size:13.5px;line-height:1.55}
   .panel.open{display:flex}
   .head{display:flex;align-items:center;gap:6px;padding:8px 10px 0;cursor:move;user-select:none}
-  .title{font-weight:650;flex:1;font-size:13px;letter-spacing:.2px}
+  .title{font-weight:650;flex:none;font-size:13px;letter-spacing:.2px;margin-right:auto}
   .ib{border:0;background:none;color:#6B6860;cursor:pointer;font-size:12.5px;padding:4px 7px;border-radius:6px}.ib:hover,.ib.on{background:#EFECE4;color:#1F1E1D}
   .tabs{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid #ECE9E1;overflow-x:auto;scrollbar-width:none}
   .tab{display:flex;align-items:center;gap:5px;max-width:150px;font-size:12px;padding:5px 8px;border-radius:7px 7px 0 0;color:#6B6860;cursor:pointer;white-space:nowrap}
@@ -68,6 +73,8 @@
   .empty{color:#9A968C;text-align:center;margin-top:28%;font-size:13px;line-height:1.7}
   .mic.on{background:#FDECEC;border-color:#F5B5B5;color:#9B1C1C}
   .queue{margin:0 0 6px}.qi{display:flex;align-items:center;gap:6px;font-size:12px;background:#F6E9DA;border-radius:8px;padding:4px 6px;margin-bottom:4px}.qi span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7A5A2F}.qi .chip{padding:1px 7px}
+  :host(.dock) .panel{left:auto!important;top:0!important;right:0!important;bottom:0!important;height:100vh!important;border-width:0 0 0 1px;border-radius:0;box-shadow:none}:host(.dock) .head{cursor:default}:host(.dock) .rz:not(.l){display:none}
+  .panel.full{left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;border-radius:0!important}.panel.full .rz{display:none}
   :host(.sa) .fab,:host(.sa) .sbx,:host(.sa) .tool-btn,:host(.sa) .rz,:host(.sa) [data-a=min],:host(.sa) [data-a=popout]{display:none!important}:host(.sa) .head{cursor:default}
   :host(.sa) .panel{left:0;top:0;right:0;bottom:0;width:auto;height:auto;border:0;border-radius:0;box-shadow:none}
   .ib.rf{display:none}:host(.sa) .ib.rf{display:inline-block}
@@ -77,7 +84,7 @@
   <div class="panel">
     <div class="head"><button class="ib title" data-a="settings" title="Settings: model, context, server">✳ dev-studio ▾</button>
       <button class="ib" data-a="history" title="All chats">History</button><button class="ib" data-a="changes" title="Every saved edit, with undo">Changes</button><button class="ib" data-a="restart" title="Restart the dev-studio server so it runs its newest code. It waits until no chat is working; chats stay.">Restart</button>
-      <button class="ib" data-a="popout" title="Open the chat in its own window: it does not reload when the page does">⧉</button><button class="ib rf" data-a="refresh" title="Reload this chat window only">↻</button>
+      <button class="ib" data-a="full" title="Full-screen chat (Ctrl+Shift+F); again to go back">⤢</button><button class="ib" data-a="popout" title="Dock to the right side of this tab, or float again">⧉</button><button class="ib rf" data-a="refresh" title="Reload this chat window only">↻</button>
       <button class="ib" data-a="min" title="Hide">—</button></div>
     <div class="tabs"></div>
     <div class="body"></div>
@@ -135,9 +142,21 @@
   if (window.parent !== window) body.addEventListener('click', (e) => { const c = e.target.closest('code'); if (c && PATH.test(c.textContent.trim())) window.parent.postMessage({ studioOpen: c.textContent.trim() }, '*'); });
 
   // open / hide, drag
-  const open = (v) => { panel.classList.toggle('open', v); $('.fab').style.display = v ? 'none' : 'block'; localStorage.liveEditOpen = v ? '1' : ''; };
+  // Docked: a full-height side panel in this tab; the page's body is narrowed (and made the frame for its own fixed pop-ups) so nothing hides under it.
+  const docked = () => host.classList.contains('dock');
+  const squeeze = () => { const w = docked() && panel.classList.contains('open') ? panel.getBoundingClientRect().width : 0;
+    Object.assign(document.body.style, w ? { width: `calc(100vw - ${w}px)`, height: '100vh', overflow: 'auto', transform: 'translateZ(0)' } : { width: '', height: '', overflow: '', transform: '' }); };
+  const dock = (v) => { host.classList.toggle('dock', v); localStorage.studioDock = v ? '1' : '';
+    if (v) panel.style.width = (+localStorage.studioDockW || 440) + 'px'; else { panel.style.cssText = ''; try { if (localStorage.studioBox) fit(JSON.parse(localStorage.studioBox)); } catch {} }
+    squeeze(); };
+  const open = (v) => { panel.classList.toggle('open', v); $('.fab').style.display = v ? 'none' : 'block'; localStorage.liveEditOpen = v ? '1' : ''; squeeze(); };
   $('.fab').onclick = () => open(true); root.querySelector('[data-a=min]').onclick = () => open(false); open(SA || !!localStorage.liveEditOpen);
-  root.querySelector('[data-a=popout]').onclick = () => { window.open(API + '/?t=' + TK, 'studio-chat', 'width=480,height=780'); open(false); };
+  // full-screen chat: fills the window; pressing again puts the box back exactly where and how big it was
+  const full = () => { panel.classList.toggle('full'); root.querySelector('[data-a=full]').textContent = panel.classList.contains('full') ? '⤡' : '⤢'; if (!panel.classList.contains('open')) open(true); };
+  root.querySelector('[data-a=full]').onclick = full;
+  addEventListener('studio-full', full); // a page guard that keeps keys from the page (e.g. the CRM's Studio sandbox) hands the shortcut over this way
+  addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f' && !e.composedPath().includes(host)) { e.preventDefault(); e.stopImmediatePropagation(); full(); } }, true);
+  root.querySelector('[data-a=popout]').onclick = () => dock(!docked());
   root.querySelector('[data-a=refresh]').onclick = () => location.reload();
   const restartB = root.querySelector('[data-a=restart]');
   restartB.onclick = async () => { const r = await post('/restart').catch(() => null);
@@ -146,26 +165,27 @@
   // the window's page for the AI = the page last seen by the in-page box (standalone has no page of its own)
   const pageNow = () => location.href; // full address: the box runs on any site
   if (!SA) { let last = ''; const ping = () => { if (pageNow() !== last) { last = pageNow(); post('/page', { page: last }); } }; ping(); setInterval(ping, 1500); }
-  $('.head').onmousedown = (e) => { if (SA || e.target.closest('button')) return; const r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  $('.head').onmousedown = (e) => { if (SA || docked() || e.target.closest('button')) return; const r = panel.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
     const mv = (ev) => { panel.style.left = ev.clientX - dx + 'px'; panel.style.top = ev.clientY - dy + 'px'; panel.style.right = 'auto'; panel.style.bottom = 'auto'; };
     document.addEventListener('mousemove', mv); document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', mv); keepBox(); }, { once: true }); };
   // Ctrl+Shift+H hides the whole box (button, panel, banner) and brings it back; remembered
   const hideAll = (v) => { host.style.display = v ? 'none' : ''; localStorage.studioHidden = v ? '1' : ''; };
-  hideAll(!!localStorage.studioHidden); addEventListener('studio-toggle', () => hideAll(true));
+  hideAll(!!localStorage.studioHidden); addEventListener('studio-toggle', () => hideAll(host.style.display !== 'none'));
   addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && (e.key === 'H' || e.key === 'h')) { e.preventDefault(); hideAll(host.style.display !== 'none'); } }, true);
   // resize from any edge or corner; size and place are remembered
-  const keepBox = () => { const r = panel.getBoundingClientRect(); localStorage.studioBox = JSON.stringify([r.left, r.top, r.width, r.height]); };
+  const keepBox = () => { const r = panel.getBoundingClientRect(); if (docked()) { localStorage.studioDockW = Math.round(r.width); return squeeze(); } localStorage.studioBox = JSON.stringify([r.left, r.top, r.width, r.height]); };
   const fit = ([x, y, w, h]) => { w = Math.min(Math.max(w, 320), innerWidth - 16); h = Math.min(Math.max(h, 260), innerHeight - 16);
     x = Math.min(Math.max(x, 8), innerWidth - w - 8); y = Math.min(Math.max(y, 8), innerHeight - h - 8);
     Object.assign(panel.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', right: 'auto', bottom: 'auto' }); };
   try { if (!SA && localStorage.studioBox) fit(JSON.parse(localStorage.studioBox)); } catch {}
-  addEventListener('resize', () => { if (!SA && panel.style.width) fit([parseFloat(panel.style.left), parseFloat(panel.style.top), parseFloat(panel.style.width), parseFloat(panel.style.height)]); });
+  addEventListener('resize', () => { if (!SA && !docked() && panel.style.width) fit([parseFloat(panel.style.left), parseFloat(panel.style.top), parseFloat(panel.style.width), parseFloat(panel.style.height)]); });
   for (const s of ['l', 't', 'tl', 'r', 'b', 'br']) { const g = document.createElement('div'); g.className = 'rz ' + s; panel.appendChild(g);
     g.onmousedown = (e) => { e.preventDefault(); const r0 = panel.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
       const mv = (ev) => { const dx = ev.clientX - x0, dy = ev.clientY - y0; let { left: x, top: y, width: w, height: h } = r0;
         if (s.includes('l')) { x += dx; w -= dx; } if (s.includes('r')) w += dx; if (s.includes('t')) { y += dy; h -= dy; } if (s.includes('b')) h += dy;
-        fit([x, y, w, h]); };
+        fit([x, y, w, h]); squeeze(); };
       document.addEventListener('mousemove', mv); document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', mv); keepBox(); }, { once: true }); }; }
+  if (!SA && localStorage.studioDock) dock(true);
 
   // sandbox banner
   const sb = window.__studioSandbox; const sbx = $('.sbx');
@@ -219,8 +239,10 @@
   const saveTabs = () => { localStorage.studioTabs = JSON.stringify(openTabs); localStorage.studioCur = cur || ''; };
   const view = (id) => { if (!views.has(id)) { const el = document.createElement('div'); views.set(id, { el, aiEl: null, thinkEl: null, tools: new Map(), busy: false }); } return views.get(id); };
   const toolLabel = (n, i) => { const f = (p) => String(p || '').split(/[\\/]/).slice(-2).join('/');
-    return ({ Read: ['Read', f(i.file_path)], Edit: ['Edit', f(i.file_path)], MultiEdit: ['Edit', f(i.file_path)], Write: ['Write', f(i.file_path)], Grep: ['Search', i.pattern], Glob: ['Find', i.pattern], Bash: ['Run', i.command] }[n] || [n, '']); };
-  const diff = (i) => i.old_string != null ? `<span class="del">${esc(i.old_string).replace(/^/gm, '- ')}</span><span class="add">${esc(i.new_string).replace(/^/gm, '+ ')}</span>` : esc(JSON.stringify(i, null, 1).slice(0, 1500));
+    return ({ Read: ['Read', f(i.file_path)], Edit: ['Edit', f(i.file_path)], MultiEdit: ['Edit', f(i.file_path)], Write: ['Write', f(i.file_path)], Grep: ['Search', i.pattern], Glob: ['Find', i.pattern], Bash: ['Run', i.command],
+      Agent: ['Subagent', i.description], Task: ['Subagent', i.description], TodoWrite: ['Tasks', i.todos ? `${i.todos.filter((t) => t.status === 'completed').length} of ${i.todos.length} done` : ''] }[n] || [n, '']); };
+  const diff = (i) => Array.isArray(i.todos) ? i.todos.map((t) => `${t.status === 'completed' ? '✓' : t.status === 'in_progress' ? '▸' : '○'} ${esc(t.content)}`).join('\n')
+    : i.prompt && i.description ? esc(i.prompt.slice(0, 1500)) : i.old_string != null ? `<span class="del">${esc(i.old_string).replace(/^/gm, '- ')}</span><span class="add">${esc(i.new_string).replace(/^/gm, '+ ')}</span>` : esc(JSON.stringify(i, null, 1).slice(0, 1500));
   function apply(ev) {
     const v = view(ev.chat), el = v.el;
     const stick = ev.type === 'me' || body.scrollHeight - body.scrollTop - body.clientHeight < 80;
@@ -229,8 +251,14 @@
     const count = (g) => { g._n++; g.querySelector('summary').textContent = g._n + (g._n > 1 ? ' steps' : ' step'); };
     if (ev.type === 'think') { if (!v.thinkEl) { const g = group(); v.thinkEl = document.createElement('details'); v.thinkEl.innerHTML = '<summary>Thinking</summary><pre></pre>'; g.querySelector('.in').appendChild(v.thinkEl); count(g); v.aiEl = null; } v.thinkEl.querySelector('pre').textContent += ev.t; }
     if (ev.type === 'text') { if (!v.aiEl) { v.aiEl = document.createElement('div'); v.aiEl.className = 'ai'; v.aiEl._raw = ''; el.appendChild(v.aiEl); v.thinkEl = null; v.group = null; } v.aiEl._raw += ev.t; v.aiEl.innerHTML = md(v.aiEl._raw); }
+    // a subagent's steps and words go inside its own block (open while it works), not in the main list
+    const sub = (id) => { const p = v.tools.get(id); if (!p) return null; let s = p.querySelector(':scope > .in'); if (!s) { s = document.createElement('div'); s.className = 'in'; p.appendChild(s); p.open = true; } return s; };
+    if (ev.type === 'subText') { const s = sub(ev.parent); if (s) { const d = document.createElement('div'); d.className = 'ai'; d.innerHTML = md(ev.t); s.appendChild(d); } }
     if (ev.type === 'tool') { const [a, b] = toolLabel(ev.name, ev.input || {}); const d = document.createElement('details'); d.className = 'tool run';
-      d.innerHTML = `<summary><b>${esc(a)}</b> ${esc(String(b).slice(0, 70))}</summary><pre>${diff(ev.input || {})}</pre>`; const g = group(); g.querySelector('.in').appendChild(d); count(g); v.tools.set(ev.id, d); v.aiEl = v.thinkEl = null; }
+      d.innerHTML = `<summary><b>${esc(a)}</b> ${esc(String(b).slice(0, 70))}</summary><pre>${diff(ev.input || {})}</pre>`;
+      const s = ev.parent && sub(ev.parent); if (s) s.appendChild(d); else { const g = group(); g.querySelector('.in').appendChild(d); count(g); v.aiEl = v.thinkEl = null; }
+      if (ev.name === 'TodoWrite') d.open = true; v.tools.set(ev.id, d); }
+    if (ev.type === 'toolDone') { const d = v.tools.get(ev.id); if (d?.querySelector(':scope > .in')) d.open = false; }
     if (ev.type === 'toolDone') { const d = v.tools.get(ev.id); if (d) d.className = 'tool ' + (ev.error ? 'err' : 'ok'); }
     if (ev.type === 'done') { v.busy = !!ev.more; const m = document.createElement('div'); m.className = 'meta';
       m.innerHTML = [ev.commit ? `saved as ${ev.commit} · <a href="#" data-undo="${ev.commit}">undo</a>` : ev.error ? 'stopped' : 'no code change', ev.secs != null ? `${ev.secs}s` : '', ev.cost != null ? `$${ev.cost.toFixed(2)}` : ''].filter(Boolean).join(' · ');
@@ -274,14 +302,16 @@
     const { chat: c, server: s } = await r.json(); const k = (n) => (n == null ? 'not known yet' : n >= 1000 ? Math.round(n / 1000) + 'k' : String(n));
     const row = (a, b) => `<div class="item"><span class="t">${esc(a)}</span><span class="w">${esc(String(b))}</span></div>`;
     const pct = c?.ctx && c?.window ? ` (${Math.round((c.ctx / c.window) * 100)}%)` : '';
-    openSheet('settings', '<h4>This chat</h4>' + (c ? [
+    const pick = bridge?.pickFolder || s.canPick ? ' <a href="#" data-pickfolder>Change</a>' : '';
+    openSheet('settings', `<h4>Folder the AI works in</h4><div class="item"><span class="t" title="${esc(s.repo || '')}">${esc(s.repo || '-')}</span><span class="w">${esc(s.branch || '')}${pick}</span></div>` + '<h4>This chat</h4>' + (c ? [
       row('Provider', s.provider), row('Model', c.info?.model || c.model), row('Effort', c.effort),
       row('Context used', `${k(c.ctx)} of ${k(c.window)} tokens${pct}`), row('Cost so far (this run)', c.cost != null ? '$' + c.cost.toFixed(2) : 'not known yet'),
       ...(s.provider === 'claude' ? [row('Claude Code version', c.info?.version || 'not known yet'), row('Edit permission', c.info?.permissionMode || 'not known yet'), row('Tools', c.info ? c.info.tools : 'not known yet'),
       row('Connected services (MCP)', c.info?.mcp.join(', ') || 'none')] : []), row('State', c.busy ? 'working' : c.running ? 'ready' : 'asleep (starts on next message)'), row('Session', c.sessionId || 'new'),
     ].join('') + '<p class="w" style="font-size:11.5px;color:#9A968C">Model and effort are changed at the bottom of the chat. Context and version fill in after the first reply since the server started.</p>' : '<div class="empty">Open or start a chat.</div>')
       + '<h4>dev-studio server</h4>' + [row('Code', s.stale ? 'OLD: changed since start, press Restart' : 'current'), row('Started', new Date(s.started).toLocaleString()),
-        row('Branch', `${s.branch} @ ${s.head}`), row('Node', s.node), row('Process', s.pid)].join(''));
+        row('Node', s.node), row('Process', s.pid)].join(''));
+    sheet.querySelector('[data-pickfolder]')?.addEventListener('click', async (e) => { e.preventDefault(); bridge?.pickFolder ? await bridge.pickFolder() : await sf(API + '/pickfolder', { method: 'POST' }); });
   };
   root.addEventListener('click', async (e) => { const h = e.target.dataset?.undo; if (!h) return; e.preventDefault(); if (!confirm(`Undo edit ${h}? A new commit reverses it and the page reloads.`)) return;
     const r = await (await post('/undo', { commit: h })).json(); if (/conflict|error/i.test(r.out)) alert('Could not undo cleanly:\n' + r.out.slice(0, 400)); });
@@ -335,6 +365,7 @@
   if (!window.__studioSandbox) for (const t of ['keydown', 'keypress', 'keyup']) {
     const stop = (e) => { if (!e.composedPath().includes(host)) return; e.stopImmediatePropagation();
       if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); hideAll(true); return; }
+      if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); full(); return; } // cursor in the box: handled here, the page-level shortcut skips it
       if (t === 'keydown' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.composedPath()[0] === ta) { e.preventDefault(); send(); } };
     addEventListener(t, stop, true); host.addEventListener(t, (e) => e.stopPropagation());
   }
@@ -355,7 +386,7 @@
   es.addEventListener('chats', (e) => { chatsList = JSON.parse(e.data); paintTabs(); if (restarted) { restarted = false; for (const id of openTabs) view(id).loaded = false; show(cur); } });
   // the server restarts (new code): the stream reconnects by itself; then each open chat is read again
   es.addEventListener('restart', () => { restarted = true; restartB.textContent = 'Restarting…'; setTimeout(() => (restartB.textContent = 'Restart'), 4000); });
-  for (const t of ['me', 'think', 'text', 'tool', 'toolDone', 'done']) es.addEventListener(t, (e) => { const ev = JSON.parse(e.data); if (view(ev.chat).loaded) apply(ev); });
+  for (const t of ['me', 'think', 'text', 'tool', 'toolDone', 'subText', 'done']) es.addEventListener(t, (e) => { const ev = JSON.parse(e.data); if (view(ev.chat).loaded) apply(ev); });
   es.addEventListener('changes', () => { if (root.querySelector('[data-a=changes]').classList.contains('on')) root.querySelector('[data-a=changes]').click(), root.querySelector('[data-a=changes]').click(); });
   sf(API + '/info').then((r) => r.json()).then((i) => { const keep = $('.model').value;
     $('.model').innerHTML = i.models.map((m) => `<option value="${m}">${m || 'default'}</option>`).join('') || '<option value="">default</option>'; if (keep) $('.model').value = keep; else if (cur) $('.model').value = view(cur).model || $('.model').options[0]?.value || '';
