@@ -164,8 +164,9 @@ async function openChrome() {
   const exe = CHROMES.find((p) => fs.existsSync(p));
   if (!exe) { dialog.showErrorBox('dev-studio', 'Google Chrome is not installed. Install Chrome, then open dev-studio again.'); return app.quit(); }
   const { spawn } = await import('node:child_process');
+  // no start URL: Chrome opens its own new-tab page, like any fresh browser
   const ch = spawn(exe, [`--user-data-dir=${PROFILE}`, '--remote-debugging-pipe', `--remote-debugging-port=${CDP}`, '--remote-debugging-address=127.0.0.1',
-    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check', ...(process.env.DEV_STUDIO_HEADLESS ? ['--headless=new'] : []), readCfg().startUrl || HOME_URL], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check', ...(process.env.DEV_STUDIO_HEADLESS ? ['--headless=new'] : []), ...(readCfg().startUrl ? [readCfg().startUrl] : [])], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const toChrome = ch.stdio[3], fromChrome = ch.stdio[4]; let buf = '';
   const loaded = new Promise((ok) => { fromChrome.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\0')) > -1) { const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (msg.id === 1) ok(msg); } }); setTimeout(() => ok(null), 15000); });
   toChrome.write(JSON.stringify({ id: 1, method: 'Extensions.loadUnpacked', params: { path: EXT } }) + '\0');

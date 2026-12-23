@@ -185,7 +185,7 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
 <p style="color:#9A968C;font-size:13px">The AI box (bottom right) works on every page you open in this browser. Ctrl+Shift+H hides it.</p></form>`;
   const target = app ? new URL(app) : null;
   function proxy(req, res) {
-    if (!target) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(/dev-studio-app/.test(req.headers['user-agent'] || '') ? HOME : inject(HOME, TOKEN, false)); }
+    if (!target) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(HOME); } // the box comes from the extension on every page, this one included (a second copy here would go stale)
     const headers = { ...req.headers, host: target.host, 'accept-encoding': 'gzip, identity' };
     const up = http.request({ hostname: target.hostname, port: target.port || 80, path: req.url, method: req.method, headers }, (r) => {
       const isHtml = /text\/html/.test(r.headers['content-type'] || '');
