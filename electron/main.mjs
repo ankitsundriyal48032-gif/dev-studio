@@ -143,7 +143,7 @@ ipcMain.on('bar', (_e, cmd, arg) => {
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 // Real Chrome (all its settings, extensions, passwords), with the dev-studio box loaded through our extension.
 // Chrome 137+ ignores --load-extension, so the extension is loaded over Chrome's control pipe; Chrome lives as long as that pipe.
-const PROFILE = process.env.DEV_STUDIO_PROFILE || path.join(os.homedir(), 'dev', 'ai-browser-profile'); // the AI browser profile: logins and cookies are kept
+const PROFILE = process.env.DEV_STUDIO_PROFILE || path.join(app.getPath('userData'), 'browser'); // dev-studio's own fresh browser profile: its logins and cookies are kept between runs
 const CHROMES = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', path.join(os.homedir(), 'AppData/Local/Google/Chrome/Application/chrome.exe')];
 const EXT = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension');
 // the AI browser's profile can be open in only one Chrome; that Chrome must be ours (it holds the box's extension)

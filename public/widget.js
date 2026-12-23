@@ -154,7 +154,7 @@
   // full-screen chat: fills the window; pressing again puts the box back exactly where and how big it was
   const full = () => { panel.classList.toggle('full'); root.querySelector('[data-a=full]').textContent = panel.classList.contains('full') ? '⤡' : '⤢'; if (!panel.classList.contains('open')) open(true); };
   root.querySelector('[data-a=full]').onclick = full;
-  addEventListener('studio-full', full); // a page guard that keeps keys from the page (e.g. the CRM's Studio sandbox) hands the shortcut over this way
+  addEventListener('studio-full', full); // a page guard that keeps keys from the page (e.g. a dev-server sandbox) hands the shortcut over this way
   addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f' && !e.composedPath().includes(host)) { e.preventDefault(); e.stopImmediatePropagation(); full(); } }, true);
   root.querySelector('[data-a=popout]').onclick = () => dock(!docked());
   root.querySelector('[data-a=refresh]').onclick = () => location.reload();
@@ -362,7 +362,7 @@
   }
   go.onclick = send; addEventListener('studio-enter', () => send());
   // without the sandbox script (extension on any site), keep typed keys away from the page's own shortcuts here
-  if (!window.__studioSandbox) for (const t of ['keydown', 'keypress', 'keyup']) {
+  for (const t of ['keydown', 'keypress', 'keyup']) { // a page guard loaded earlier (a dev-server sandbox) stops the event first, so keys are never handled twice
     const stop = (e) => { if (!e.composedPath().includes(host)) return; e.stopImmediatePropagation();
       if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); hideAll(true); return; }
       if (t === 'keydown' && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); full(); return; } // cursor in the box: handled here, the page-level shortcut skips it
