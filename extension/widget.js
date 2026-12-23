@@ -1,7 +1,8 @@
 // dev-studio: floating AI box over any web page (proxied local app, or any site in the AI browser). Styled after the Claude Code panel.
 // Tabs = several chats working at once; History = every saved chat; Changes = each saved edit with Undo; Sandbox = saves held back.
 (() => {
-  if (window.__studio) return; window.__studio = true;
+  // one box per page: the page's own copy and the extension's copy run in separate script worlds, so check the page itself
+  if (window.__studio || document.getElementById('live-edit-root')) return; window.__studio = true;
   // API base = where this script came from (works same-origin behind the proxy, and on any site in the AI browser)
   const apiFrom = (src) => (src ? src.replace(/\/widget\.js(\?.*)?$/, '') : '/__studio');
   const API = new URL(apiFrom(document.currentScript?.src || window.__studioSrc || ''), location.href).href.replace(/\/$/, '');

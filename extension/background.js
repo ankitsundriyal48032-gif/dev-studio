@@ -3,6 +3,7 @@
 const PORT = 4820; // shortcut: fixed port; make it a setting if someone runs dev-studio on another port
 const BASE = `http://localhost:${PORT}/__studio`;
 let key = null;
+const newKey = async () => (await (await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } })).text()).trim();
 
 async function show(tabId, on) {
   // the key is asked for each time, so a restarted dev-studio still works; only an extension may ask for it
@@ -37,8 +38,10 @@ const ours = (u) => u.startsWith(BASE + '/');
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.type !== 'studio-api' || !ours(m.url)) return;
   (async () => {
-    if (!key) key = (await (await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } })).text()).trim();
-    const r = await fetch(m.url, { method: m.method, body: m.body, headers: { 'x-studio-token': key, 'content-type': 'application/json' } });
+    // a restarted server has a new key: on a refusal, fetch the key again and retry once
+    const call = () => fetch(m.url, { method: m.method, body: m.body, headers: { 'x-studio-token': key, 'content-type': 'application/json' } });
+    if (!key) key = await newKey();
+    let r = await call(); if (r.status === 403) { key = await newKey(); r = await call(); }
     return { status: r.status, type: r.headers.get('content-type'), text: await r.text() };
   })().then(reply, () => reply(null));
   return true;
@@ -50,8 +53,9 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async ({ url }) => {
     if (!ours(url)) return port.disconnect();
     try {
-      if (!key) key = (await (await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } })).text()).trim();
-      const r = await fetch(url, { signal: stop.signal, headers: { 'x-studio-token': key } });
+      if (!key) key = await newKey();
+      let r = await fetch(url, { signal: stop.signal, headers: { 'x-studio-token': key } });
+      if (r.status === 403) { key = await newKey(); r = await fetch(url, { signal: stop.signal, headers: { 'x-studio-token': key } }); }
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
         while ((i = buf.indexOf('\n\n')) > -1) { const block = buf.slice(0, i); buf = buf.slice(i + 2);
