@@ -176,7 +176,7 @@ async function openChrome() {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
-  // optional start-up script from the config (e.g. the CRM's dev servers), run hidden: no terminal window
+  // optional start-up script from the config (e.g. a project's dev servers), run hidden: no terminal window
   const before = readCfg().beforeStart;
   if (before && fs.existsSync(before)) { const { spawn } = await import('node:child_process'); spawn('cmd.exe', ['/c', before], { cwd: path.dirname(before), windowsHide: true, detached: true, stdio: 'ignore' }).unref(); }
   const saved = readCfg().work; if (!process.env.DEV_STUDIO_WORK && saved && fs.existsSync(saved)) WORK = saved;
