@@ -18,9 +18,10 @@ for (const t of document.querySelectorAll('.tab')) t.onclick = () => {
 // connection: a restarted server (or another project) has a new key, so everything reconnects
 async function connect() {
   let k = '';
-  try { k = (await (await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } })).text()).trim(); } catch {}
+  try { k = (await chrome.runtime.sendMessage({ type: 'studio-key' })) || ''; } catch {}
   document.querySelector('.bar').style.display = k ? '' : 'none';
   off.style.display = k ? 'none' : 'flex';
+  if (!k) off.innerHTML = Date.now() - opened < 20000 ? 'Starting dev-studio…' : 'dev-studio is not running.<br>Open dev-studio from its desktop icon; this panel connects by itself.';
   for (const v of document.querySelectorAll('.view')) v.style.visibility = k ? '' : 'hidden';
   if (!k) { key = ''; return; }
   if (k === key) return;
@@ -28,7 +29,8 @@ async function connect() {
   const r = await (await call('/run')).json().catch(() => null); if (r) { log.textContent = ''; addLines(r.log); setRun(r); }
   listen(); paintProject();
 }
-off.onclick = connect; connect(); setInterval(connect, 4000);
+const opened = Date.now();
+off.onclick = connect; connect(); setInterval(connect, 1000); // every second: a starting dev-studio is picked up at once
 
 // live events: terminal lines, dev server state, finished chat turns
 async function listen() {

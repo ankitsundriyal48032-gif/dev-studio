@@ -1,3 +1,5 @@
 dist/
 node_modules/
 .dev-studio/
+dist-test/
+dist-app*/

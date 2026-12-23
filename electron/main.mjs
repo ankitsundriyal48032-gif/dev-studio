@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
-const PORT = 4820, CDP = 9370;
+const PORT = +process.env.DEV_STUDIO_PORT || 4820, CDP = +process.env.DEV_STUDIO_CDP || 9370; // tests use other ports, so they never touch the user's running dev-studio
 const DEFAULT_WORK = path.join(os.homedir(), 'dev-studio-projects');
 const CONFIG = () => path.join(app.getPath('userData'), 'config.json');
 const readCfg = () => { try { return JSON.parse(fs.readFileSync(CONFIG(), 'utf8')); } catch { return {}; } };
@@ -163,7 +163,7 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 // Chrome 137+ ignores --load-extension, so the extension is loaded over Chrome's control pipe; Chrome lives as long as that pipe.
 const PROFILE = process.env.DEV_STUDIO_PROFILE || path.join(app.getPath('userData'), 'browser'); // dev-studio's own fresh browser profile: its logins and cookies are kept between runs
 const CHROMES = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', path.join(os.homedir(), 'AppData/Local/Google/Chrome/Application/chrome.exe')];
-const EXT = app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension');
+const EXT = process.env.DEV_STUDIO_EXT || (app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(ROOT, 'extension'));
 // the AI browser's profile can be open in only one Chrome; that Chrome must be ours (it holds the box's extension)
 function profileChromes() {
   try { return execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | ? { $_.CommandLine -like '*${PROFILE.replace(/'/g, "''")}*' } | % ProcessId`], { encoding: 'utf8', windowsHide: true }).split(/\s+/).filter(Boolean); } catch { return []; }

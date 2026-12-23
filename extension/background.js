@@ -35,6 +35,8 @@ async function toggle(tab) {
   catch (e) { chrome.action.setBadgeText({ tabId: tab.id, text: '!' }); chrome.action.setTitle({ tabId: tab.id, title: 'dev-studio is not running on this computer, or this page cannot be changed (Chrome pages, the web store). Start it with: npx github:ankitsundriyal48032-gif/dev-studio' }); }
 }
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+// the side panel gets the key from here (the same way the page box does), so both always agree
+chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m?.type !== 'studio-key') return; newKey().then((k) => { key = k; reply(k); }, () => reply('')); return true; });
 chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'studio-mark' && m.tabId) chrome.tabs.get(m.tabId).then(toggle).catch(() => {}); });
 // tell the server which page the user is looking at, so "this page" in the chat means the active tab
 const report = async () => { try { const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); if (!t || !/^https?:/.test(t.url || '')) return;
