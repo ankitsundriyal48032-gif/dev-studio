@@ -65,7 +65,7 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
     const ev = { type, chat: c.id, ...data };
     if (type === 'tool' && ['Edit', 'Write', 'MultiEdit', 'write_file', 'replace', 'edit'].includes(data.name) && c.turn) { const f = data.input?.file_path || data.input?.path; if (f) c.turn.files.add(path.resolve(repo, f)); }
     c.events.push(ev); if (type === 'done' || type === 'me') save(c);
-    broadcast(type, ev);
+    broadcast(type, { ...ev, n: c.events.length }); // n = position in the chat, so a box that opens the chat mid-way plays only what it has not seen
   }
 
   function newChat(model, effort) {
@@ -154,7 +154,7 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
     if (p === '/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); clients.add(res); res.write(`event: chats\ndata: ${JSON.stringify(list())}\n\n`); req.on('close', () => clients.delete(res)); return; }
     if (p === '/chats') { const q = (u.searchParams.get('q') || '').toLowerCase(); return json(!q ? list() : list().filter((x) => { const c = chats.get(x.id); return c.title.toLowerCase().includes(q) || c.events.some((e) => e.type === 'me' && e.text?.toLowerCase().includes(q)); })); }
     if (p === '/changes') return json(changes());
-    if (p === '/chat') { const c = chats.get(u.searchParams.get('id')); if (!c) { res.statusCode = 404; return res.end(); } return json({ id: c.id, title: c.title, model: c.model, effort: c.effort, busy: c.busy, events: c.events }); }
+    if (p === '/chat') { const c = chats.get(u.searchParams.get('id')); if (!c) { res.statusCode = 404; return res.end(); } return json({ id: c.id, title: c.title, model: c.model, effort: c.effort, busy: c.busy, n: c.events.length, events: c.events }); }
     if (req.method !== 'POST') { res.statusCode = 404; return res.end(); }
     const m = await body(req);
     if (p === '/run') { try { const st = run.start(m.cmd); res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(st)); } catch (e) { res.statusCode = 400; return res.end(e.message); } }

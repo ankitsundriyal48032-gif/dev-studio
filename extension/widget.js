@@ -43,6 +43,7 @@
   .tabs{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid #ECE9E1;overflow-x:auto;scrollbar-width:none}
   .tab{display:flex;align-items:center;gap:5px;max-width:150px;font-size:12px;padding:5px 8px;border-radius:7px 7px 0 0;color:#6B6860;cursor:pointer;white-space:nowrap}
   .tab span{overflow:hidden;text-overflow:ellipsis}.tab.on{background:#fff;color:#1F1E1D;border:1px solid #ECE9E1;border-bottom-color:#fff;margin-bottom:-1px}
+  .work{color:#B5654A;font-size:12.5px;margin:8px 2px;animation:p 1.4s infinite}
   .tab i{width:7px;height:7px;border-radius:50%;background:#C9C5BB;flex:none}.tab i.busy{background:#D97757;animation:p 1s infinite}@keyframes p{50%{opacity:.3}}
   .tab b{font-weight:400;color:#9A968C;padding:0 2px}.tab b:hover{color:#1F1E1D}
   .body{flex:1;overflow:auto;padding:12px 14px 6px;background:#fff}
@@ -265,10 +266,17 @@
       m.innerHTML = [ev.commit ? `saved as ${ev.commit} · <a href="#" data-undo="${ev.commit}">undo</a>` : ev.error ? 'stopped' : 'no code change', ev.secs != null ? `${ev.secs}s` : '', ev.cost != null ? `$${ev.cost.toFixed(2)}` : ''].filter(Boolean).join(' · ');
       el.appendChild(m); v.aiEl = v.thinkEl = v.group = null; }
     if (ev.type === 'done' && !ev.more && !replaying && getQ(ev.chat).length) { const [p] = getQ(ev.chat).splice(0, 1); keepQ(ev.chat); v.busy = true; deliver(p); if (ev.chat === cur) paintQueue(); }
+    // a clear "working" line at the bottom while the AI has not finished, so a slow reply never looks dead
+    if (ev.type === 'me' && !replaying) { v.busy = true; v.t0 = Date.now(); }
+    let wk = el.querySelector(':scope > .work');
+    if (v.busy && !replaying) { if (!wk) { wk = document.createElement('div'); wk.className = 'work'; } wk.dataset.t0 = v.t0 || Date.now(); wk.textContent = `Working… ${Math.round((Date.now() - wk.dataset.t0) / 1000)}s`; el.appendChild(wk); } else wk?.remove();
     if (ev.chat === cur) { if (stick) scroll(); paintBusy(); }
   }
+  setInterval(() => { for (const wk of root.querySelectorAll('.work')) wk.textContent = `Working… ${Math.round((Date.now() - wk.dataset.t0) / 1000)}s`; }, 1000);
   let replaying = false; // reopening a chat replays its old "done" events; they must not send the queue
-  async function loadChat(id) { const r = await sf(API + '/chat?id=' + id); if (!r.ok) return false; const c = await r.json(); const v = view(id); v.el.innerHTML = ''; v.tools.clear(); v.aiEl = v.thinkEl = v.group = null; replaying = true; try { c.events.forEach(apply); } finally { replaying = false; } v.busy = c.busy; v.model = c.model; v.effort = c.effort; return true; }
+  async function loadChat(id) { const r = await sf(API + '/chat?id=' + id); if (!r.ok) return false; const c = await r.json(); const v = view(id); v.el.innerHTML = ''; v.tools.clear(); v.aiEl = v.thinkEl = v.group = null; replaying = true; try { c.events.forEach(apply); } finally { replaying = false; } if (c.busy) { v.busy = true; v.t0 = Date.now(); apply({ type: 'busy', chat: id }); } /* opened while the AI still works: show it */ v.busy = c.busy; v.model = c.model; v.effort = c.effort; v.n = c.n || c.events.length;
+    for (const ev of (v.held || []).splice(0)) if (!ev.n || ev.n > v.n) { v.n = ev.n || v.n; apply(ev); }
+    return true; }
   async function show(id) {
     if (id && !openTabs.includes(id)) openTabs.push(id); cur = id; saveTabs();
     if (id && !view(id).loaded) { view(id).loaded = await loadChat(id); }
@@ -351,7 +359,7 @@
     // A refused or failed send is never dropped: it goes back to the front of the queue (or the box, for a new chat).
     if (!r?.ok) { if (payload.chat) { getQ(payload.chat).unshift(payload); keepQ(payload.chat); paintQueue(); } else { ta.value = payload.text; }
       return alert('Not sent: the dev-studio server did not take it' + (r ? ` (${r.status})` : ' (not running?)') + '. It is back in the queue; press Send now to try again.'); }
-    const { id } = await r.json(); if (id !== cur) { view(id).loaded = true; await show(id); }
+    const { id } = await r.json(); if (id !== cur) await show(id); // show() loads the chat, including the message just sent
   }
   async function send() {
     const text = ta.value.trim(); if (!text && !images.length) return;
@@ -387,7 +395,10 @@
   es.addEventListener('chats', (e) => { chatsList = JSON.parse(e.data); paintTabs(); if (restarted) { restarted = false; for (const id of openTabs) view(id).loaded = false; show(cur); } });
   // the server restarts (new code): the stream reconnects by itself; then each open chat is read again
   es.addEventListener('restart', () => { restarted = true; restartB.textContent = 'Restarting…'; setTimeout(() => (restartB.textContent = 'Restart'), 4000); });
-  for (const t of ['me', 'think', 'text', 'tool', 'toolDone', 'subText', 'done']) es.addEventListener(t, (e) => { const ev = JSON.parse(e.data); if (view(ev.chat).loaded) apply(ev); });
+  // live events: a chat not opened yet keeps them aside; once opened, only events after what it loaded are played (none lost, none twice)
+  for (const t of ['me', 'think', 'text', 'tool', 'toolDone', 'subText', 'done']) es.addEventListener(t, (e) => { const ev = JSON.parse(e.data), v = view(ev.chat);
+    if (!v.loaded) { (v.held = v.held || []).push(ev); return; }
+    if (ev.n && v.n && ev.n <= v.n) return; if (ev.n) v.n = ev.n; apply(ev); });
   es.addEventListener('changes', () => { if (root.querySelector('[data-a=changes]').classList.contains('on')) root.querySelector('[data-a=changes]').click(), root.querySelector('[data-a=changes]').click(); });
   sf(API + '/info').then((r) => r.json()).then((i) => { const keep = $('.model').value;
     $('.model').innerHTML = i.models.map((m) => `<option value="${m}">${m || 'default'}</option>`).join('') || '<option value="">default</option>'; if (keep) $('.model').value = keep; else if (cur) $('.model').value = view(cur).model || $('.model').options[0]?.value || '';

@@ -32,7 +32,7 @@ const badge = (tabId, on) => chrome.action.setBadgeText({ tabId, text: on ? 'on'
 async function toggle(tab) {
   const on = !(await isOn(tab.id));
   try { await show(tab.id, on); await setOn(tab.id, on); badge(tab.id, on); }
-  catch (e) { chrome.action.setBadgeText({ tabId: tab.id, text: '!' }); chrome.action.setTitle({ tabId: tab.id, title: 'dev-studio is not running on this computer, or this page cannot be changed (Chrome pages, the web store). Start it with: npx github:ankitsundriyal48032-gif/dev-studio' }); }
+  catch { chrome.runtime.sendMessage({ type: 'studio-mark-failed' }).catch(() => {}); } // Chrome's own pages cannot hold the box: the panel says so, the icon stays clean
 }
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 // the side panel gets the key from here (the same way the page box does), so both always agree

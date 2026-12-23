@@ -95,4 +95,5 @@ async function paintProject() {
 }
 $('popen').onclick = () => call('/pickfolder', {});
 
+chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'studio-mark-failed') { const b = $('mark'); b.textContent = 'Not on Chrome pages'; setTimeout(() => { b.textContent = 'Mark on page'; }, 2500); } });
 $('mark').onclick = async () => { const [t] = await chrome.tabs.query({ active: true, currentWindow: true }); chrome.runtime.sendMessage({ type: 'studio-mark', tabId: t?.id }); };
