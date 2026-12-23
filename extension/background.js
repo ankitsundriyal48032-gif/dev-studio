@@ -9,15 +9,22 @@ async function show(tabId, on) {
   // the key is asked for each time, so a restarted dev-studio still works; only an extension may ask for it
   if (on || !key) { const r = await fetch(BASE + '/key', { headers: { 'x-dev-studio-ext': '1' } }); if (!r.ok) throw new Error('dev-studio is not running'); key = (await r.text()).trim(); }
   const target = { tabId };
-  await chrome.scripting.executeScript({ target, func: (src, token) => { window.__studioSrc = src; window.__studioToken = token; window.__studioRelay = true;
+  await chrome.scripting.executeScript({ target, func: (src, token, state) => { window.__studioSrc = src; window.__studioToken = token; window.__studioRelay = true; window.__studioState = state;
     // a page whose dev server adds the dev-studio sandbox (holds back saves): give the box its banner and switch, read from the sandbox's own storage
     if (!window.__studioSandbox && performance.getEntriesByType('resource').some((r) => /\/sandbox\.js(\?|$)/.test(r.name) && r.responseStatus === 200)) window.__studioSandbox = { on: () => localStorage.getItem('studioSandbox') !== 'off',
       count: () => JSON.parse(sessionStorage.getItem('studioSandboxEdits') || '[]').length, reset: () => { sessionStorage.removeItem('studioSandboxEdits'); location.reload(); },
-      set: (v) => { localStorage.setItem('studioSandbox', v ? 'on' : 'off'); location.reload(); } }; }, args: [`${BASE}/widget.js?t=${key}`, key] });
+      set: (v) => { localStorage.setItem('studioSandbox', v ? 'on' : 'off'); location.reload(); } }; }, args: [`${BASE}/widget.js?t=${key}`, key, await state(tabId)] });
   if (on) await chrome.scripting.executeScript({ target, files: ['widget.js'] }); // runs once per page; widget.js skips itself if already there
   await chrome.scripting.executeScript({ target, func: (on) => window.dispatchEvent(new CustomEvent('studio-show', { detail: on })), args: [on] });
 }
 
+// the box's open chat tabs (shared by all sites) and each browser tab's current chat live here, not in a site's own storage,
+// so opening another site in the same tab keeps the conversation
+const state = async (tabId) => ({ tabs: (await chrome.storage.local.get('studioTabs')).studioTabs || [], cur: (await chrome.storage.session.get('cur' + tabId))['cur' + tabId] || null });
+chrome.runtime.onMessage.addListener((m, sender) => {
+  if (m?.type !== 'studio-state' || !sender.tab) return;
+  chrome.storage.local.set({ studioTabs: m.tabs }); chrome.storage.session.set({ ['cur' + sender.tab.id]: m.cur || null });
+});
 const isOn = async (tabId) => (await chrome.storage.session.get(String(tabId)))[tabId] !== false; // on by default; the icon turns it off for a tab
 const setOn = (tabId, v) => chrome.storage.session.set({ [tabId]: v });
 const badge = (tabId, on) => chrome.action.setBadgeText({ tabId, text: on ? 'on' : '' });

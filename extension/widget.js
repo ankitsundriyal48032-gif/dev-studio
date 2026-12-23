@@ -235,9 +235,9 @@
   size(); chips();
 
   // ---- chats: tabs (several agents at once), history, replay ----
-  let chatsList = [], openTabs = JSON.parse(localStorage.studioTabs || '[]'), cur = sessionStorage.studioCur || null; // per browser tab: a new tab starts a new chat, two tabs never share one by accident
+  let chatsList = [], openTabs = window.__studioState ? window.__studioState.tabs : JSON.parse(localStorage.studioTabs || '[]'), cur = window.__studioState ? window.__studioState.cur : sessionStorage.studioCur || null; // per browser tab: a new tab starts a new chat, two tabs never share one by accident
   const views = new Map(); // chat id -> { el, aiEl, thinkEl, tools, busy }
-  const saveTabs = () => { localStorage.studioTabs = JSON.stringify(openTabs); sessionStorage.studioCur = cur || ''; };
+  const saveTabs = () => { localStorage.studioTabs = JSON.stringify(openTabs); sessionStorage.studioCur = cur || ''; if (relay) chrome.runtime.sendMessage({ type: 'studio-state', tabs: openTabs, cur: cur || null }); };
   const view = (id) => { if (!views.has(id)) { const el = document.createElement('div'); views.set(id, { el, aiEl: null, thinkEl: null, tools: new Map(), busy: false }); } return views.get(id); };
   const toolLabel = (n, i) => { const f = (p) => String(p || '').split(/[\\/]/).slice(-2).join('/');
     return ({ Read: ['Read', f(i.file_path)], Edit: ['Edit', f(i.file_path)], MultiEdit: ['Edit', f(i.file_path)], Write: ['Write', f(i.file_path)], Grep: ['Search', i.pattern], Glob: ['Find', i.pattern], Bash: ['Run', i.command],
