@@ -221,7 +221,8 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
         if (t !== TOKEN) { res.statusCode = 403; return res.end('dev-studio: missing or wrong key'); }
       } else if (p === '/' || p === '') {
         // the chat page holds the key: never hand it to another site
-        const o = req.headers.origin || req.headers['sec-fetch-site'] === 'cross-site' && 'x'; if (o && !/^http:\/\/(localhost|127\.0\.0\.1):/.test(o)) { res.statusCode = 403; return res.end(); }
+        // (a caller that already holds the right key, e.g. the extension's side panel, may open it from anywhere)
+        const o = req.headers.origin || req.headers['sec-fetch-site'] === 'cross-site' && 'x'; if (o && !/^http:\/\/(localhost|127\.0\.0\.1):/.test(o) && new URL(req.url, 'http://x').searchParams.get('t') !== TOKEN) { res.statusCode = 403; return res.end(); }
       }
       return api(req, res, p).catch((e) => { res.statusCode = 500; res.end(String(e)); });
     }

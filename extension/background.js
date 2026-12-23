@@ -25,7 +25,7 @@ chrome.runtime.onMessage.addListener((m, sender) => {
   if (m?.type !== 'studio-state' || !sender.tab) return;
   chrome.storage.local.set({ studioTabs: m.tabs }); chrome.storage.session.set({ ['cur' + sender.tab.id]: m.cur || null });
 });
-const isOn = async (tabId) => (await chrome.storage.session.get(String(tabId)))[tabId] !== false; // on by default; the icon turns it off for a tab
+const isOn = async (tabId) => (await chrome.storage.session.get(String(tabId)))[tabId] === true; // off by default: the chat lives in the side panel; "Mark on page" turns the box on for a tab
 const setOn = (tabId, v) => chrome.storage.session.set({ [tabId]: v });
 const badge = (tabId, on) => chrome.action.setBadgeText({ tabId, text: on ? 'on' : '' });
 
@@ -34,7 +34,12 @@ async function toggle(tab) {
   try { await show(tab.id, on); await setOn(tab.id, on); badge(tab.id, on); }
   catch (e) { chrome.action.setBadgeText({ tabId: tab.id, text: '!' }); chrome.action.setTitle({ tabId: tab.id, title: 'dev-studio is not running on this computer, or this page cannot be changed (Chrome pages, the web store). Start it with: npx github:ankitsundriyal48032-gif/dev-studio' }); }
 }
-chrome.action.onClicked.addListener(toggle);
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'studio-mark' && m.tabId) chrome.tabs.get(m.tabId).then(toggle).catch(() => {}); });
+// tell the server which page the user is looking at, so "this page" in the chat means the active tab
+const report = async () => { try { const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); if (!t || !/^https?:/.test(t.url || '')) return;
+  if (!key) key = await newKey(); await fetch(BASE + '/page', { method: 'POST', headers: { 'x-studio-token': key, 'content-type': 'application/json' }, body: JSON.stringify({ page: `${t.title} (${t.url})` }) }); } catch {} };
+chrome.tabs.onActivated.addListener(report); chrome.tabs.onUpdated.addListener((_id, i) => { if (i.status === 'complete') report(); });
 chrome.tabs.onUpdated.addListener(async (tabId, info) => {
   if (info.status === 'complete' && (await isOn(tabId))) { show(tabId, true).then(() => badge(tabId, true)).catch(() => {}); }
 });

@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>dev-studio</title>
+<style>
+  html,body{margin:0;height:100%;font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:#FAF9F5}
+  body{display:flex;flex-direction:column}
+  .bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid #E5E2DA;background:#F3F1EC}
+  .bar button{border:1px solid #E5E2DA;background:#fff;border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer;color:#3D3A35}
+  .bar button:hover{border-color:#D97757}
+  .bar .page{flex:1;font-size:12px;color:#8A857C;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  iframe{flex:1;border:0;width:100%}
+  .off{flex:1;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:#6B665E;font-size:14px;line-height:1.5}
+</style>
+<div class="bar"><span class="page" id="page"></span><button id="mark" title="Show the floating box on this page to mark things (Element, Box, Pen)">Mark on page</button></div>
+<iframe id="chat" allow="clipboard-read; clipboard-write; microphone"></iframe>
+<div class="off" id="off">dev-studio is not running.<br>Open dev-studio from its desktop icon, then click here to retry.</div>
+<script src="panel.js"></script>
