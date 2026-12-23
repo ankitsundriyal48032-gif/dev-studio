@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { runner } from './runner.mjs';
 import { PROVIDERS, session } from './providers.mjs';
 
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public');
@@ -19,11 +20,12 @@ export function inject(html, token = '', withSandbox = true) {
   return /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, BODY + '</body>') : html + BODY;
 }
 
-export function startServer({ onPickFolder, chatsDir, sandboxOn = true,  repo, app, port = 4820, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
+export function startServer({ onOpenProject, recent = [], onPickFolder, chatsDir, sandboxOn = true,  repo, app, port = 4820, host = '127.0.0.1', provider = 'claude', cmd = '', sandbox = {}, base, cdp, onRestart }) {
   const DIR = path.join(repo, '.dev-studio');
   const CHATS = chatsDir || path.join(DIR, 'chats'); // the app keeps all chats in one place, whatever folder is chosen
   const LOG = path.join(DIR, 'LOG.md');
   const RULES_FILE = path.join(DIR, 'rules.md');
+  fs.mkdirSync(DIR, { recursive: true }); // the project's own .dev-studio folder (key, rules, logs): a new project has none yet
   fs.mkdirSync(CHATS, { recursive: true });
   // secret key per install: every API call must carry it, so no other website can drive the AI
   const TOKEN_FILE = path.join(DIR, 'token');
@@ -38,7 +40,8 @@ export function startServer({ onPickFolder, chatsDir, sandboxOn = true,  repo, a
   let gitLock = Promise.resolve(); // two chats finishing together must not commit at the same time
   const locked = (fn) => (gitLock = gitLock.then(fn, fn));
 
-  const RULES = `You are working in dev-studio: the user watches this app live in a browser at ${app}, with your edits hot-reloading.
+  const RULES = `You are working in dev-studio: the user watches ${app ? `this app live in a browser at ${app}` : 'the project in a browser'}, with your edits hot-reloading.
+The project's dev server is run by dev-studio, not by you: do not start or stop it. Its output (build errors, warnings) is in .dev-studio/devserver.log; read it after a change.
 Other dev-studio chats may be editing other parts at the same time: touch only what this request needs.
 A message may list numbered marks the user made on the page (element = clicked, box = dragged rectangle, pen = drawn) with the components and text under each, and may carry pasted images. Find the code with search tools in this repo and change it.
 Follow this repo's own rules (CLAUDE.md, AGENTS.md, GEMINI.md or similar) if present.
@@ -54,8 +57,11 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
   for (const f of fs.readdirSync(CHATS)) { try { const c = JSON.parse(fs.readFileSync(path.join(CHATS, f), 'utf8')); chats.set(c.id, { ...c, sess: null, busy: false, turn: null }); } catch {} }
 
   const list = () => [...chats.values()].sort((a, b) => b.created - a.created).map((c) => ({ id: c.id, title: c.title, busy: c.busy, created: c.created }));
+  // the project's dev server (Project tab) and the Terminal view
+  const run = runner({ repo, dir: DIR, onLine: (l) => broadcast('term', { l }), onState: (st) => broadcast('run', st) });
   const broadcast = (type, data) => { const s = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of clients) r.write(s); };
   function push(c, type, data = {}) {
+    if (type === 'tool' && data.name === 'Bash' && data.input?.command) run.note(`[AI] $ ${data.input.command}`); // the AI's commands show in the Terminal view
     const ev = { type, chat: c.id, ...data };
     if (type === 'tool' && ['Edit', 'Write', 'MultiEdit', 'write_file', 'replace', 'edit'].includes(data.name) && c.turn) { const f = data.input?.file_path || data.input?.path; if (f) c.turn.files.add(path.resolve(repo, f)); }
     c.events.push(ev); if (type === 'done' || type === 'me') save(c);
@@ -138,11 +144,12 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
     if (p === '/widget.js' || p === '/sandbox.js') { res.setHeader('content-type', 'text/javascript; charset=utf-8'); res.setHeader('cache-control', 'no-store'); return res.end(fs.readFileSync(path.join(PUB, p.slice(1)))); }
     if (p === '/sandbox.json') return json(sandbox);
     if (p === '/' || p === '') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(`<!doctype html><meta charset="utf-8"><title>dev-studio chat</title><body style="margin:0"><script src="/__studio/widget.js?t=${TOKEN}"></script>`); }
+      if (p === '/run' && req.method !== 'POST') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ ...run.state(), log: run.log() })); }
       if (p === '/pickfolder' && onPickFolder) { onPickFolder(); return res.end('ok'); } // the desktop app shows the folder dialog
     if (p === '/info') { const c = chats.get(u.searchParams.get('id'));
       return json({ provider, models: P.models, efforts: P.efforts || null,
         chat: c && { title: c.title, model: c.model, effort: c.effort, sessionId: c.sessionId, info: c.info ?? null, ctx: c.ctx ?? null, window: c.window ?? null, cost: c.cost ?? null, running: !!c.sess, busy: c.busy },
-        server: { provider, started: STARTED, pid: process.pid, canPick: !!onPickFolder, repo, branch: isGit ? git('branch', '--show-current') || '-' : 'not a git folder', head: isGit ? (git('rev-parse', '--verify', '-q', '--short', 'HEAD').replace(/^(Command failed|fatal).*/s, '') || 'no commits yet') : '-', node: process.version, stale: fs.statSync(SELF).mtimeMs > STARTED } }); }
+        server: { provider, started: STARTED, pid: process.pid, canPick: !!onPickFolder, recent, repo, branch: isGit ? git('branch', '--show-current') || '-' : 'not a git folder', head: isGit ? (git('rev-parse', '--verify', '-q', '--short', 'HEAD').replace(/^(Command failed|fatal).*/s, '') || 'no commits yet') : '-', node: process.version, stale: fs.statSync(SELF).mtimeMs > STARTED } }); }
     if (p === '/page' && req.method !== 'POST') return res.end(lastPage);
     if (p === '/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }); clients.add(res); res.write(`event: chats\ndata: ${JSON.stringify(list())}\n\n`); req.on('close', () => clients.delete(res)); return; }
     if (p === '/chats') { const q = (u.searchParams.get('q') || '').toLowerCase(); return json(!q ? list() : list().filter((x) => { const c = chats.get(x.id); return c.title.toLowerCase().includes(q) || c.events.some((e) => e.type === 'me' && e.text?.toLowerCase().includes(q)); })); }
@@ -150,6 +157,9 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
     if (p === '/chat') { const c = chats.get(u.searchParams.get('id')); if (!c) { res.statusCode = 404; return res.end(); } return json({ id: c.id, title: c.title, model: c.model, effort: c.effort, busy: c.busy, events: c.events }); }
     if (req.method !== 'POST') { res.statusCode = 404; return res.end(); }
     const m = await body(req);
+    if (p === '/run') { try { const st = run.start(m.cmd); res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(st)); } catch (e) { res.statusCode = 400; return res.end(e.message); } }
+    if (p === '/stop') { run.stop(); return res.end('ok'); }
+    if (p === '/openproject') { if (!onOpenProject || !recent.includes(m.dir)) { res.statusCode = 403; return res.end('not a recent project'); } onOpenProject(m.dir); return res.end('ok'); }
     if (p === '/page') { if (m.page) lastPage = String(m.page).slice(0, 2000); return res.end('ok'); }
     if (p === '/restart') {
       // reload the server code in place once no chat is working; the app and the browser keep running
@@ -228,6 +238,7 @@ ${cdp ? `The user is watching a browser you can use. To open, click, type, read 
     }
     proxy(req, res);
   });
+  server.on('close', () => run.stop()); // the project's dev server ends with dev-studio's
   // websockets (hot reload) pass straight through to the app
   server.on('upgrade', (req, sock, head) => {
     if (!target) return sock.destroy();

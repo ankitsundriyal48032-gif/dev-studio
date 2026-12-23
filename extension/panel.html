@@ -1,15 +1,57 @@
 <!doctype html><meta charset="utf-8"><title>dev-studio</title>
 <style>
-  html,body{margin:0;height:100%;font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:#FAF9F5}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:#FAF9F5;color:#2B2925}
   body{display:flex;flex-direction:column}
-  .bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid #E5E2DA;background:#F3F1EC}
-  .bar button{border:1px solid #E5E2DA;background:#fff;border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer;color:#3D3A35}
-  .bar button:hover{border-color:#D97757}
-  .bar .page{flex:1;font-size:12px;color:#8A857C;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .bar{display:flex;gap:2px;align-items:center;padding:6px 8px;border-bottom:1px solid #E5E2DA;background:#F3F1EC}
+  .tab{border:0;background:none;border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer;color:#6B665E}
+  .tab.on{background:#fff;color:#2B2925;font-weight:600;box-shadow:0 0 0 1px #E5E2DA}
+  .sp{flex:1}
+  button.b{border:1px solid #E5E2DA;background:#fff;border-radius:8px;padding:5px 10px;font-size:12.5px;cursor:pointer;color:#3D3A35}
+  button.b:hover{border-color:#D97757}
+  button.go{background:#D97757;border-color:#D97757;color:#fff;font-weight:600}
+  button.go:hover{background:#C4684A}
+  .view{flex:1;display:none;min-height:0}
+  .view.on{display:flex;flex-direction:column}
   iframe{flex:1;border:0;width:100%}
-  .off{flex:1;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:#6B665E;font-size:14px;line-height:1.5}
+  pre{flex:1;margin:0;padding:10px;overflow:auto;background:#1E1D1A;color:#E8E4DA;font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+  pre .ai{color:#E8A87C}
+  .tools{display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid #E5E2DA;align-items:center;font-size:12px;color:#6B665E}
+  .proj{padding:14px;overflow:auto;font-size:13.5px;line-height:1.5}
+  .proj h4{margin:16px 0 6px;font-size:11.5px;letter-spacing:.6px;text-transform:uppercase;color:#8A857C}
+  .proj h4:first-child{margin-top:0}
+  .path{font-weight:600;word-break:break-all}
+  .muted{color:#8A857C;font-size:12.5px}
+  .row{display:flex;gap:6px;align-items:center;margin-top:8px}
+  input{flex:1;min-width:0;height:32px;border:1px solid #E5E2DA;border-radius:8px;padding:0 10px;font:12.5px ui-monospace,Consolas,monospace;outline:none}
+  input:focus{border-color:#D97757}
+  .recent{list-style:none;margin:0;padding:0}
+  .recent li{padding:7px 9px;border-radius:8px;cursor:pointer;word-break:break-all}
+  .recent li:hover{background:#F0EDE6}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#BDB8AE;margin-right:6px}
+  .dot.up{background:#3FA34D}
+  .off{flex:1;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:#6B665E;font-size:14px;line-height:1.5;cursor:pointer}
 </style>
-<div class="bar"><span class="page" id="page"></span><button id="mark" title="Show the floating box on this page to mark things (Element, Box, Pen)">Mark on page</button></div>
-<iframe id="chat" allow="clipboard-read; clipboard-write; microphone"></iframe>
+<div class="bar">
+  <button class="tab on" data-v="chat">Chat</button><button class="tab" data-v="term">Terminal</button><button class="tab" data-v="proj">Project</button>
+  <span class="sp"></span>
+  <button class="b" id="mark" title="Show the floating box on this page to mark things (Element, Box, Pen)">Mark on page</button>
+</div>
+<div class="view on" id="v-chat"><iframe id="chat" allow="clipboard-read; clipboard-write; microphone"></iframe></div>
+<div class="view" id="v-term">
+  <div class="tools"><span id="tstate">Dev server: off</span><span class="sp"></span><button class="b" id="tclear">Clear</button></div>
+  <pre id="log"></pre>
+</div>
+<div class="view" id="v-proj"><div class="proj">
+  <h4>Project</h4>
+  <div class="path" id="ppath">-</div><div class="muted" id="pbranch"></div>
+  <div class="row"><button class="b" id="popen" title="Open a project folder, or make a new empty one">Open or new project…</button></div>
+  <h4>Run</h4>
+  <div class="row"><input id="pcmd" placeholder="npm run dev" spellcheck="false"><button class="b go" id="prun">Run</button><button class="b" id="pstop">Stop</button></div>
+  <div class="muted" id="pstate" style="margin-top:6px"><span class="dot"></span>Not running</div>
+  <div class="row" id="prevrow" style="display:none"><button class="b" id="pprev">Open preview</button><span class="muted" id="purl"></span></div>
+  <h4>Recent projects</h4>
+  <ul class="recent" id="precent"><li class="muted" style="cursor:default">None yet</li></ul>
+</div></div>
 <div class="off" id="off">dev-studio is not running.<br>Open dev-studio from its desktop icon, then click here to retry.</div>
 <script src="panel.js"></script>
